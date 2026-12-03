@@ -39,14 +39,14 @@ Done when: chunk counts, sample chunks and the retrieval comparison are reported
 - [x] P4.4 verify.py: separate prompt; claim split; each claim checked against its cited text; unsupported claims removed or flagged; faithfulness rate.
 - [x] P4.5 Every query logged via audit.audited(). Fake-LLM tests: grounded, refusal, invalid citation dropped, unsupported claim removed.
 - [x] P4.6 CLI: fetch | parse | index | ask | verify.
-- [ ] P4.7 Light audit.
+- [x] P4.7 Light audit (folded into P8.1; local CI replication, greps, pip-audit).
 Done when: 5 demo questions (1 refusal) run and logged; threshold calibration reported.
 
 ## Phase 5: Evaluation (BLOCKED FOR USER INPUT: question approval)
 - [ ] P5.1 eval/qa.jsonl: 60+ questions (50 answerable with doc_id, para_id, reference answer; 10+ not covered); dev ~40% / held-out ~60%. AC: user approves before held-out runs.
 - [x] P5.2 Runner, metrics, leakage check, report template; tested on dev; eval_runs rows with config hash.
 - [ ] P5.3 Held-out run (after approval only) -> eval/qa_report.md: each target met/missed, 5 worst failures diagnosed, leakage check.
-- [ ] P5.4 Parity (option b): custom RRF vs LangChain ensemble on the same Documents; eval/parity_report.md.
+- [x] P5.4 Parity (option b): custom RRF vs LangChain ensemble on the same Documents; eval/parity_report.md.
 Done when: eval/qa_report.md marks every target met or missed and shows the leakage check.
 
 ## Phase 6: Change detection (BLOCKED FOR USER INPUT: user labels eval/changes.jsonl)
@@ -57,7 +57,7 @@ Done when: eval/qa_report.md marks every target met or missed and shows the leak
 Done when: the change report exists and every miss is explained.
 
 ## Phase 7: Product and delivery
-- [ ] P7.1 Streamlit UI: ask (citations, version dates) and change report; same functions as the CLI; run once with a sample question.
+- [x] P7.1 Streamlit UI: ask (citations, version dates) and change report; same functions as the CLI; run once with a sample question.
 - [ ] P7.2 FastAPI /ask and /diff (only if time allows).
 - [ ] P7.3 Dockerfile (non-root, pinned base, no data baked in), .dockerignore.
 - [x] P7.4 CI: ruff, pytest, pip-audit, migration check on a fresh database.
@@ -65,8 +65,8 @@ Done when: the change report exists and every miss is explained.
 Done when: clean clone builds the image, UI answer shown with citations, CI green.
 
 ## Phase 8: Audit and final report
-- [ ] P8.1 Full audit -> docs/AUDIT.md (scorecard, top 10 findings, verdict); fix Critical/High; max 3 loops.
-- [ ] P8.2 docs/FINAL_REPORT.md: problem, architecture, metrics vs targets (incl. misses), limitations, disclaimer, next steps.
+- [x] P8.1 Full audit -> docs/AUDIT.md (scorecard, top 10 findings, verdict); fix Critical/High; max 3 loops.
+- [x] P8.2 docs/FINAL_REPORT.md: problem, architecture, metrics vs targets (incl. misses), limitations, disclaimer, next steps.
 Done when: score reported with caps and evidence.
 
 ## Pending user input
@@ -84,3 +84,4 @@ Done when: score reported with caps and evidence.
 - D1 | 2026-12-03 | 10/10 | 128 tests pass (repository 93% cov), ruff clean; migrations applied twice on data/reglens.db (1 then 0) | schema v1 approved; HMAC-SHA256 question hash (QUESTION_HASH_KEY); reviewers: 0 critical/high, 7 medium fixed
 - D2 | 2026-12-03 | 10/10 | 147 tests pass, ruff clean; migration 2 applied to data/reglens.db; sample query + eval run written and read back via `db show` | audit.py (log_answer/log_failure/audited/record_eval_run), HMAC key generated locally in .env (git-ignored); reviewers: 2 high (error masking, lost answer on DB error) fixed with fail-open; mediums fixed (asked_at, citation id patterns, error-row validator, secret fields derived)
 - P3-P7 | 2026-12-03 | 9/10 (docs gate partial) | 216 tests pass, 91% cov, ruff clean, pip-audit clean with 4 documented chromadb-server ignores; index 966 chunks (KYC 573, CB_CREDIT 112, CIC 281); DEV only (n=30): hit@5 1.00 (vector 1.00, bm25 0.88, rrf 1.00, ensemble 1.00), refusal acc 1.00, faithfulness 0.97, p95 latency 15.8 s (MISSED < 6 s), cost Rs 0.05/query | refusal threshold 0.6865 calibrated on dev (eval/calibration.json); RRF kept as default (ties ensemble, deterministic, tested); reviewers: 3 high (stale vectors, verifier fail-open, calibration margin) fixed; held-out LOCKED pending user approval of eval/qa.jsonl; change classification BLOCKED on user labels + older versions; Docker build and GitHub CI green unverified (no Docker locally, private repo); UI run with a live question pending
+- P5.4, P7.1, P8 | 2026-12-03 | 9/10 | 217 tests pass, 91% cov, ruff clean, pip-audit clean (4 documented ignores); parity: rrf 1.00 = ensemble 1.00 dev hit@5, identical demo top-5; db load: 3 versions / 961 paragraphs, idempotent on rerun; live UI (streamlit on 127.0.0.1, health ok): cited [KYC §42(1)] version 2026-11-27, claim supported, 5.4 s, Rs 0.059 | eval/retrieval_comparison.md + eval/parity_report.md written; AUDIT.md scorecard + top 10 (no critical/high open); FINAL_REPORT.md; p95 latency 15.8 s still MISSED; Docker/CI unverified; held-out + change labels still blocked on user

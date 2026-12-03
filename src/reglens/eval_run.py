@@ -207,6 +207,23 @@ def comparison_table(results: dict[str, tuple[Metrics, list[QuestionResult]]]) -
     return "\n".join(rows)
 
 
+def comparison_notes(
+    results: dict[str, tuple[Metrics, list[QuestionResult]]], default_mode: str
+) -> list[str]:
+    """Decision notes derived from the numbers (no hand-written claims)."""
+    scores = {mode: m.hit_at_5 for mode, (m, _) in results.items()}
+    notes = [f"Default retrieval mode (config): {default_mode}."]
+    if "rrf" in scores and "ensemble" in scores:
+        a, b = scores["rrf"], scores["ensemble"]
+        verdict = "tie" if a == b else ("rrf higher" if (a or 0) > (b or 0) else "ensemble higher")
+        notes.append(
+            f"Parity: our deterministic RRF hit@5={_fmt(a)} vs LangChain EnsembleRetriever "
+            f"hit@5={_fmt(b)} ({verdict}). RRF stays default unless the ensemble is higher."
+        )
+    notes.append("Dev split only; held-out numbers wait for question approval.")
+    return notes
+
+
 DEMO_QUERIES = (
     "How often must high-risk customers' KYC be updated?",
     "Into which account must a digital loan be disbursed?",

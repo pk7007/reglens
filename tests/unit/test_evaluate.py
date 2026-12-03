@@ -171,3 +171,16 @@ def test_retrieval_comparison_report(tmp_path) -> None:
     text = out.read_text(encoding="utf-8")
     assert "| rrf | 1 | 1 |" in text and "| rrf | KYC §42(1) | 0.700 |" in text
     assert "chosen: rrf" in text
+
+
+def test_comparison_notes_reports_parity_verdict() -> None:
+    from reglens.eval_run import comparison_notes
+    from reglens.evaluate import Metrics
+
+    def m(hit: float) -> Metrics:
+        return Metrics(30, hit, None, None, None, None, 0)
+
+    tie = comparison_notes({"rrf": (m(1.0), []), "ensemble": (m(1.0), [])}, "rrf")
+    assert any("(tie)" in n for n in tie) and tie[0].endswith("rrf.")
+    lower = comparison_notes({"rrf": (m(0.8), []), "ensemble": (m(0.9), [])}, "rrf")
+    assert any("ensemble higher" in n for n in lower)

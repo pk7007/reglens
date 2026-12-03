@@ -283,6 +283,13 @@ def _cmd_eval(args: argparse.Namespace, settings: Settings) -> int:
             settings, index, args.split, allow_heldout=args.approved_heldout
         )
         print(eval_run.comparison_table(out))  # noqa: T201
+        if args.split == "dev":
+            eval_run.retrieval_comparison_report(
+                index,
+                out,
+                eval_run.EVAL_DIR / "retrieval_comparison.md",
+                eval_run.comparison_notes(out, settings.retrieval_mode),
+            )
         return 0
     from reglens.db import repository as repo
     from reglens.generate import chat_model
