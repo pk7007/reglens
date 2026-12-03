@@ -14,3 +14,9 @@ python-dotenv==1.2.4
 fastapi==0.165.0
 uvicorn==0.55.0
 streamlit==1.68.0
+# LangChain (ADR-002)
+langchain-core==1.8.5
+langchain-google-genai==4.5.4
+langchain-chroma==1.2.0
+langchain-community==0.4.2
+langchain-classic==1.1.0

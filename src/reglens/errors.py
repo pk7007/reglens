@@ -23,3 +23,11 @@ class StorageError(RegLensError):
 
 class ConfigError(RegLensError):
     """A required setting is missing or invalid (the message never includes secret values)."""
+
+
+class IndexNotReadyError(RegLensError):
+    """The chunk file or vector index is missing (run: reglens index)."""
+
+
+class GenerationError(RegLensError):
+    """The language model call failed or returned unusable output."""
