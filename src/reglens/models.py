@@ -1,1 +1,75 @@
-"""Pydantic records: Paragraph, Chunk, Answer, Citation, Change (Phase 1+)."""
+"""Pydantic records shared across the pipeline."""
+
+from datetime import date
+from typing import Literal
+from urllib.parse import urlparse
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
+
+ALLOWED_HOSTS = frozenset({"rbi.org.in", "www.rbi.org.in", "rbidocs.rbi.org.in"})
+SHA256_PATTERN = r"^[0-9a-f]{64}$"
+
+
+def check_allowed_url(url: str) -> str:
+    """Raise ValueError unless url is https on an RBI host."""
+    parsed = urlparse(url)
+    try:
+        port = parsed.port
+    except ValueError:
+        port = -1
+    if (
+        parsed.scheme != "https"
+        or (parsed.hostname or "").lower() not in ALLOWED_HOSTS
+        or parsed.username is not None
+        or parsed.password is not None
+        or port not in (None, 443)
+        or "\\" in url
+    ):
+        raise ValueError(f"URL must be plain https on {sorted(ALLOWED_HOSTS)}")
+    return url
+
+
+class SourceDoc(BaseModel):
+    """One RBI source document entry from data/sources.yaml."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    doc_id: str = Field(pattern=r"^[A-Z][A-Z0-9_]{1,31}$")
+    title: str = Field(min_length=3)
+    ref: str | None = None
+    url: HttpUrl
+    pdf_url: HttpUrl | None = None
+    format: Literal["html", "pdf"]
+    issue_date: date
+    last_amended: date
+    scope_chapter: str | None = Field(default=None, pattern=r"^[IVXLC]+$")
+    sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
+
+    @field_validator("url", "pdf_url")
+    @classmethod
+    def _rbi_only(cls, value: HttpUrl | None) -> HttpUrl | None:
+        if value is not None:
+            check_allowed_url(str(value))
+        return value
+
+    @model_validator(mode="after")
+    def _dates_ordered(self) -> "SourceDoc":
+        if self.last_amended < self.issue_date:
+            raise ValueError("last_amended is before issue_date")
+        return self
+
+
+class SourcesFile(BaseModel):
+    """Top-level structure of data/sources.yaml."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    documents: list[SourceDoc]
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> "SourcesFile":
+        ids = [d.doc_id for d in self.documents]
+        dupes = sorted({i for i in ids if ids.count(i) > 1})
+        if dupes:
+            raise ValueError(f"duplicate doc_id: {dupes}")
+        return self

@@ -10,8 +10,8 @@ Targets (held-out split only): hit@5 >= 90% | faithfulness >= 95% | refusal accu
 Done when: ruff and pytest pass on the skeleton; git status clean apart from intended files; commit `feat: scaffold` pushed with no secrets.
 
 ## Phase 1: Sources and parsing
-- [ ] P1.1 Find current in-force versions of the 3 RBI documents; record issue and amendment dates. AC: URLs shown to the user and confirmed before fetching. If rbi.org.in blocks automated access, stop and ask for a manual download into data/raw_manual/.
-- [ ] P1.2 data/sources.yaml: doc_id, title, url, format, issue_date, last_amended, sha256. AC: pydantic-validated by sources.py; unit tests.
+- [x] P1.1 Find current in-force versions of the 3 RBI documents; record issue and amendment dates. AC: URLs shown to the user and confirmed before fetching. If rbi.org.in blocks automated access, stop and ask for a manual download into data/raw_manual/.
+- [x] P1.2 data/sources.yaml: doc_id, title, url, format, issue_date, last_amended, sha256. AC: pydantic-validated by sources.py; unit tests.
 - [ ] P1.3 Polite fetch (delay, user-agent, timeouts, retries with backoff) into data/raw/. AC: tests with mocked HTTP for 200, 429, 5xx and timeout; sha256 recorded.
 - [ ] P1.4 Structure-aware parser: paragraphs with numbering hierarchy, heading_path, footnotes, amendment_refs, source_url, version_date; unparsed items logged; output data/processed/<doc_id>.jsonl. AC: fixture tests for numbering, heading path, amendment refs; no network.
 Done when: parse report shows paragraph counts per document and zero silent drops; tests pass; user has reviewed 3 sample records per document.
@@ -72,3 +72,5 @@ Done when: final score shown with evidence and caps applied.
 (task id | date | gate score | key metrics | notes)
 - P6.1 (was P1.1) | 2026-12-03 | 10/10 | 16 tests pass (14 config), ruff clean | pydantic-settings Settings + get_settings(); SecretStr key masked in logs/repr/dump/ValidationError; app.py migrated
 - P0.1-P0.4 | 2026-12-03 | n/a (phase gate) | 16 tests pass, 100% cov on skeleton, ruff clean, pip check clean, CLAUDE.md 41 lines | pip-audit: 5 open chromadb 1.5.9 vulns (no fix; see docs/AUDIT.md); tenacity pinned 9.1.4 (9.2.1 conflicts with google-genai 3.7.0)
+- P1.1 | 2026-12-03 | n/a (research) | URLs confirmed by user | KYC (id=13141), CB_CREDIT Ch. III digital lending (id=13156), CIC (id=12926); all 2025 consolidated directions; rbi.org.in served pages to automated fetch
+- P1.2 | 2026-12-03 | 10/10 | 34 tests pass, ruff clean | SourceDoc/SourcesFile pydantic models; https-only RBI host allowlist (no userinfo/ports); atomic sha256 update; reviewer: 0 critical/high

@@ -59,6 +59,10 @@ class Settings(BaseSettings):
         return self.data_dir / "processed"
 
     @property
+    def sources_file(self) -> Path:
+        return self.data_dir / "sources.yaml"
+
+    @property
     def index_dir(self) -> Path:
         return self.data_dir / "index"
 

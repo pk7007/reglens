@@ -1,3 +1,29 @@
-# RBI source documents (filled in Phase 1 after the user confirms the URLs).
-# Fields per document: doc_id, title, url, format (html|pdf), issue_date, last_amended, sha256
-documents: []
+# RBI source documents: current in-force versions, confirmed by the user on 2026-12-03.
+# Fields: doc_id, title, ref, url (HTML page, preferred), pdf_url (fallback), format,
+# issue_date, last_amended ("Updated as on" date), scope_chapter (index only this chapter),
+# sha256 (of the fetched raw file; written by `reglens fetch`).
+documents:
+- doc_id: KYC
+  title: Reserve Bank of India (Commercial Banks – Know Your Customer) Directions, 2025
+  ref: RBI/DOR/2025-26/169
+  url: https://rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13141
+  pdf_url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/169MD.PDF
+  format: html
+  issue_date: 2025-11-28
+  last_amended: 2026-11-27
+- doc_id: CB_CREDIT
+  title: Reserve Bank of India (Commercial Banks – Credit Facilities) Directions, 2025
+  ref: RBI/DOR/2025-26/154
+  url: https://rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13156
+  pdf_url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/154MD.PDF
+  format: html
+  issue_date: 2025-11-28
+  last_amended: 2026-10-01
+  scope_chapter: III
+- doc_id: CIC
+  title: Reserve Bank of India (Credit Information Companies) Directions, 2025
+  url: https://rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12926
+  pdf_url: https://rbidocs.rbi.org.in/rdocs/notification/PDFs/378MD65D46FCCF0C34491B34505C6E1DACFFE.PDF
+  format: html
+  issue_date: 2025-11-28
+  last_amended: 2026-07-01
