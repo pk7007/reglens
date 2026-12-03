@@ -120,6 +120,7 @@ def audited(
     generate: Callable[[str], Answer],
     *,
     model_name: str,
+    verified: Callable[[], Collection[tuple[str, str]]] | None = None,
 ) -> tuple[Answer, str | None]:
     """Run generate(question) and log exactly one row: the answer, or an error row on failure.
 
@@ -152,7 +153,13 @@ def audited(
         answer = answer.model_copy(update={"latency_ms": elapsed})
     try:
         query_id = log_answer(
-            conn, settings, question, answer, model_name=model_name, asked_at=asked_at
+            conn,
+            settings,
+            question,
+            answer,
+            model_name=model_name,
+            verified=verified() if verified else None,
+            asked_at=asked_at,
         )
     except StorageError as log_exc:
         logger.error("audit write failed; answer returned unlogged: %s", type(log_exc).__name__)

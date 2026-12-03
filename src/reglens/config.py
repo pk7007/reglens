@@ -50,6 +50,39 @@ class Settings(BaseSettings):
     store_question_text: bool = False
     question_hash_key: SecretStr | None = None
 
+    # Chunking and retrieval (ADR-001)
+    chunk_max_chars: int = Field(default=1500, ge=200, le=8000)
+    retrieval_mode: Literal["rrf", "ensemble", "vector", "bm25"] = "rrf"
+    top_k: int = Field(default=5, ge=1, le=20)
+    candidate_k: int = Field(default=20, ge=1, le=100)  # per retriever, before fusion
+    rrf_k: int = Field(default=60, ge=1)
+    chroma_collection: str = Field(default="reglens", pattern=r"^[a-zA-Z0-9_-]{3,63}$")
+
+    # Gemini models (names verified against ai.google.dev docs on 2026-12-03; see ADR-001)
+    embedding_model: str = "gemini-embedding-2"
+    embedding_dim: int = Field(default=768, ge=128, le=3072)
+    embedding_batch_size: int = Field(default=45, ge=1, le=100)
+    embed_requests_per_minute: int = Field(default=90, ge=1)  # free tier allows 100/min
+    embedding_doc_template: str = "title: {title} | text: {text}"
+    embedding_query_template: str = "task: search result | query: {text}"
+    chat_model: str = "gemini-3.5-flash-lite"
+    verify_model: str = "gemini-3.5-flash-lite"
+    llm_timeout_s: float = Field(default=60.0, gt=0)
+    llm_max_retries: int = Field(default=5, ge=1, le=10)
+    chat_requests_per_minute: float = Field(default=10.0, gt=0)  # shared by answer + verify
+    llm_max_wait_s: float = Field(default=60.0, ge=1, le=300)
+    llm_temperature: float = Field(default=0.0, ge=0, le=2)
+    max_output_tokens: int = Field(default=800, ge=64, le=8192)
+    verify_max_output_tokens: int = Field(default=600, ge=64, le=8192)
+    # Paid-tier prices in USD per 1M tokens (ai.google.dev/pricing, 2026-12-03) and FX rate.
+    price_in_usd_per_m: float = Field(default=0.30, ge=0)
+    price_out_usd_per_m: float = Field(default=2.50, ge=0)
+    embed_price_usd_per_m: float = Field(default=0.20, ge=0)
+    usd_to_inr: float = Field(default=88.0, gt=0)
+
+    # Refusal: refuse when the best retrieved relevance is below this (calibrated on dev only).
+    refusal_threshold: float = Field(default=0.6865, ge=0, le=1)  # eval/calibration.json (dev)
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _upper_log_level(cls, value: object) -> object:

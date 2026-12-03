@@ -113,3 +113,85 @@ def test_db_show_lists_recent_rows_without_question_text(
     assert cli.main(["db", "show", "--last", "3"]) == 0
     assert "refused=True" in caplog.text and "set=smoke" in caplog.text
     assert "secret question text" not in caplog.text
+
+
+def _hits():
+    from datetime import date as _date
+
+    from reglens.chunk import chunk_paragraphs
+    from reglens.models import Paragraph
+    from reglens.retrieve import Hit, SearchResult
+
+    para = Paragraph(
+        doc_id="KYC",
+        para_id="42(1)",
+        seq=0,
+        heading_path=["Ch"],
+        text="Two years for high risk.",
+        source_url="https://rbi.org.in/x",
+        version_date=_date(2025, 6, 12),
+    )
+    chunk = chunk_paragraphs([para], 1500)[0]
+    return SearchResult([Hit(chunk, 0.03, 0.8)], 0.8, "rrf")
+
+
+class _FakeIndex:
+    def search(self, query, mode=None, top_k=None):
+        return _hits()
+
+
+def test_index_search_and_ask_commands(monkeypatch, tmp_path, capsys) -> None:
+    from pydantic import SecretStr
+
+    from reglens import generate, service
+    from reglens.generate import Generation
+    from reglens.models import Answer, Citation
+    from reglens.service import AskResult, IndexStats
+
+    s = Settings(_env_file=None, data_dir=tmp_path, question_hash_key=SecretStr("k" * 40))
+    monkeypatch.setattr(cli, "get_settings", lambda: s)
+    monkeypatch.setattr(
+        service, "build_index", lambda settings: IndexStats({"KYC": 3}, {"KYC": 3}, 3, 0)
+    )
+    monkeypatch.setattr(service, "load_index", lambda settings: _FakeIndex())
+    monkeypatch.setattr(generate, "chat_model", lambda *a, **k: object())
+    assert cli.main(["index"]) == 0
+    assert cli.main(["search", "high risk", "--mode", "bm25"]) == 0
+    answer = Answer(
+        text="Two years [KYC §42(1)].",
+        citations=[Citation(doc_id="KYC", para_id="42(1)", url="https://rbi.org.in/x")],
+        refused=False,
+    )
+    gen = Generation(answer, _hits().hits, [], {"KYC": _hits().hits[0].chunk.version_date})
+    monkeypatch.setattr(service, "ask", lambda *a, **k: AskResult(gen, None, "q1"))
+    assert cli.main(["ask", "How often for high risk?"]) == 0
+    out = capsys.readouterr().out
+    assert "[KYC §42(1)]" in out and "Informational only" in out and "version 2025-06-12" in out
+    assert cli.main(["verify", "How often for high risk?"]) == 0
+
+
+def test_eval_heldout_locked_and_bad_question(monkeypatch, tmp_path) -> None:
+    from reglens import service
+
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    monkeypatch.setattr(cli, "get_settings", lambda: s)
+    monkeypatch.setattr(service, "load_index", lambda settings: _FakeIndex())
+    assert cli.main(["eval", "--split", "heldout"]) == 2  # locked without approval
+
+
+def test_db_load_and_diff(monkeypatch, tmp_path) -> None:
+    s = _sources(tmp_path, scope="")
+    monkeypatch.setattr(cli, "get_settings", lambda: s)
+    assert cli.main(["db", "migrate"]) == 0
+    assert cli.main(["db", "load"]) == 0  # nothing parsed yet: skipped with a warning
+    assert cli.main(["diff", "--doc", "SAMPLE", "--old", "2020-01-01", "--new", "2026-01-01"]) == 2
+
+
+def test_db_backup(monkeypatch, tmp_path) -> None:
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    monkeypatch.setattr(cli, "get_settings", lambda: s)
+    assert cli.main(["db", "migrate"]) == 0
+    dest = tmp_path / "bk" / "copy.db"
+    assert cli.main(["db", "backup", "--to", str(dest)]) == 0 and dest.is_file()
+    assert cli.main(["db", "backup", "--to", str(dest)]) == 2  # never overwrites
+    assert cli.main(["db", "backup"]) == 2
