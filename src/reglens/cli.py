@@ -1,10 +1,11 @@
-"""Command-line entry point: fetch | parse | index | ask | diff (subcommands added from Phase 1)."""
+"""Command-line entry point: fetch | parse | index | ask | diff (added phase by phase)."""
 
 import argparse
 import logging
 
 from reglens import __version__
-from reglens.config import get_settings
+from reglens.config import Settings, get_settings
+from reglens.errors import RegLensError
 
 logger = logging.getLogger(__name__)
 
@@ -12,15 +13,40 @@ logger = logging.getLogger(__name__)
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="reglens", description="RegLens CLI")
     parser.add_argument("--version", action="version", version=f"reglens {__version__}")
+    sub = parser.add_subparsers(dest="command")
+    fetch = sub.add_parser("fetch", help="download RBI documents listed in data/sources.yaml")
+    fetch.add_argument("--doc", action="append", dest="docs", help="doc_id (repeatable)")
     return parser
 
 
+def _cmd_fetch(args: argparse.Namespace, settings: Settings) -> int:
+    from reglens.fetch import fetch_all
+
+    summary = fetch_all(settings, only=args.docs)
+    for r in summary.ok:
+        logger.info("fetched %s: %s %d bytes", r.doc_id, r.format, r.size_bytes)
+    if summary.failed:
+        logger.error("failed: %s", ", ".join(summary.failed))
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     settings = get_settings()
     logging.basicConfig(level=settings.log_level, format="%(levelname)s %(name)s %(message)s")
     logger.info("reglens v%s", __version__)
     settings.log_summary()
+    if args.command is None:
+        parser.print_help()
+        return 0
+    try:
+        if args.command == "fetch":
+            return _cmd_fetch(args, settings)
+    except RegLensError as exc:
+        logger.error("%s", exc)
+        return 2
     return 0
 
 

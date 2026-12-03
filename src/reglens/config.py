@@ -34,6 +34,15 @@ class Settings(BaseSettings):
     random_seed: int = 42
     data_dir: Path = Field(default=PROJECT_ROOT / "data")
 
+    # Polite fetching of RBI documents
+    user_agent: str = Field(default="RegLens/0.1 (regulatory research prototype)", min_length=3)
+    fetch_timeout_s: float = Field(default=30.0, gt=0)
+    fetch_max_attempts: int = Field(default=4, ge=1, le=10)
+    fetch_backoff_s: float = Field(default=2.0, ge=0)
+    fetch_max_wait_s: float = Field(default=60.0, ge=0, le=300)
+    fetch_delay_s: float = Field(default=3.0, ge=0)
+    fetch_max_bytes: int = Field(default=30_000_000, gt=0)
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _upper_log_level(cls, value: object) -> object:

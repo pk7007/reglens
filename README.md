@@ -35,8 +35,22 @@ variables, then `.env`. Every key is listed in `.env.example`:
 | `LOG_LEVEL` | `INFO` | DEBUG, INFO, WARNING, ERROR or CRITICAL |
 | `RANDOM_SEED` | `42` | Integer |
 | `DATA_DIR` | `data` | Relative paths resolve against the project root |
+| `USER_AGENT` | `RegLens/0.1 (...)` | Sent on every fetch |
+| `FETCH_TIMEOUT_S` | `30` | Per-request timeout |
+| `FETCH_MAX_ATTEMPTS` | `4` | Total tries per URL (429, 5xx, timeouts, network errors) |
+| `FETCH_BACKOFF_S` | `2` | Exponential backoff multiplier |
+| `FETCH_MAX_WAIT_S` | `60` | Cap on any single wait, including server `Retry-After` |
+| `FETCH_DELAY_S` | `3` | Pause between documents |
+| `FETCH_MAX_BYTES` | `30000000` | Download size cap |
 
 Invalid values fail at startup with a validation error. Never read `os.environ` directly.
+
+## Fetching sources
+
+`python -m reglens.cli fetch [--doc KYC]` downloads each document in `data/sources.yaml` into
+`data/raw/<doc_id>.html` (PDF fallback), then records its SHA-256 in `sources.yaml`. Only
+`https` URLs on `rbi.org.in`, `www.rbi.org.in` and `rbidocs.rbi.org.in` are allowed, checked on
+every redirect hop. Exit codes: 0 all fetched, 1 some failed, 2 configuration error.
 
 ## Common commands
 

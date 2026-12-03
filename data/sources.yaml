@@ -11,6 +11,7 @@ documents:
   format: html
   issue_date: 2025-11-28
   last_amended: 2026-11-27
+  sha256: faf344621efbfc704d0c6ba92d7a708f3c18538ab5bed80921f8722c4e6ec9e5
 - doc_id: CB_CREDIT
   title: Reserve Bank of India (Commercial Banks – Credit Facilities) Directions, 2025
   ref: RBI/DOR/2025-26/154
@@ -20,6 +21,7 @@ documents:
   issue_date: 2025-11-28
   last_amended: 2026-10-01
   scope_chapter: III
+  sha256: 8c426ade80a0b383616fca7b95968eaea643f12a9bf4b43bf8b76c51f63d0d5b
 - doc_id: CIC
   title: Reserve Bank of India (Credit Information Companies) Directions, 2025
   url: https://rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=12926
@@ -27,3 +29,4 @@ documents:
   format: html
   issue_date: 2025-11-28
   last_amended: 2026-07-01
+  sha256: d6ae131bf899d8e21cba946ae120902139679c2d1c33ee72d7ebc14bac619095
