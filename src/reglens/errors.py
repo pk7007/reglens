@@ -15,3 +15,11 @@ class FetchError(RegLensError):
 
 class ParseError(RegLensError):
     """A source document could not be parsed."""
+
+
+class StorageError(RegLensError):
+    """A database read or write failed (constraint violation, locked or corrupt database)."""
+
+
+class ConfigError(RegLensError):
+    """A required setting is missing or invalid (the message never includes secret values)."""

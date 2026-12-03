@@ -43,12 +43,17 @@ class Settings(BaseSettings):
     fetch_delay_s: float = Field(default=3.0, ge=0)
     fetch_max_bytes: int = Field(default=30_000_000, gt=0)
 
+    # SQLite audit store (ADR-002). Raw question text is stored only when explicitly enabled.
+    db_file: str = Field(default="reglens.db", pattern=r"^[A-Za-z0-9_.-]+\.db$")
+    store_question_text: bool = False
+    question_hash_key: SecretStr | None = None
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _upper_log_level(cls, value: object) -> object:
         return value.strip().upper() if isinstance(value, str) else value
 
-    @field_validator("gemini_api_key", mode="before")
+    @field_validator("gemini_api_key", "question_hash_key", mode="before")
     @classmethod
     def _blank_key_is_none(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
@@ -70,6 +75,10 @@ class Settings(BaseSettings):
     @property
     def sources_file(self) -> Path:
         return self.data_dir / "sources.yaml"
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / self.db_file
 
     @property
     def index_dir(self) -> Path:

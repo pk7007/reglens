@@ -16,6 +16,17 @@ Done when: ruff and pytest pass on the skeleton; git status clean apart from int
 - [x] P1.4 Structure-aware parser: paragraphs with numbering hierarchy, heading_path, footnotes, amendment_refs, source_url, version_date; unparsed items logged; output data/processed/<doc_id>.jsonl. AC: fixture tests for numbering, heading path, amendment refs; no network.
 Done when: parse report shows paragraph counts per document and zero silent drops; tests pass; user has reviewed 3 sample records per document.
 
+## Track D/L: LangChain and SQLite (ADR-002; inserted 2026-12-03, runs before Phase 2)
+- [x] D0 ADR-002 written; LangChain packages verified, approved, installed and pinned.
+- [x] D1 SQLite schema (schema.sql, numbered migrations, schema_version) and db/repository.py. AC: migrations idempotent; tests for inserts, reads, FK enforcement, rollback; user reviewed schema.
+- [ ] D2 Log every ask() (queries + query_citations, one transaction, question hash) and eval runs. AC: one row per query; failed generation logs an error row only.
+- [ ] L1 LangChain embeddings (langchain-google-genai) + Chroma (langchain-chroma) with separate content-hash cache. AC: fake-embedding tests; chunk counts and top-5 for 3 demo queries shown.
+- [ ] L2 BM25Retriever + EnsembleRetriever vs custom RRF. AC: comparison on 3 demo queries; chosen retriever in config.
+- [ ] L3 LangChain answer chain; refusal threshold/text and citation validation in our code; usage_metadata tokens and cost. AC: fake-LLM tests; 5 demo questions logged in data/reglens.db.
+- [ ] D3 Parity (option b): LangChain ensemble vs custom RRF on the same Documents, and vs PROJECT_BRIEF targets; eval/parity_report.md; both saved as eval_runs.
+- [ ] D4 Cleanup, docs (README, ARCHITECTURE, RUNBOOK, CLAUDE.md), CI migration check, ruff/pytest/pip-audit; step commits.
+Done when: parity report committed and RUNBOOK explains the database.
+
 ## Phase 2: Index and cited answers
 - [ ] P2.1 Paragraph-preserving chunks with heading prefix, never merged across sections. AC: unit tests for chunk rules.
 - [ ] P2.2 Gemini embeddings (model in config), cached by content hash, batched, with retries. AC: mocked tests prove cache hits skip the API.
@@ -76,3 +87,4 @@ Done when: final score shown with evidence and caps applied.
 - P1.2 | 2026-12-03 | 10/10 | 34 tests pass, ruff clean | SourceDoc/SourcesFile pydantic models; https-only RBI host allowlist (no userinfo/ports); atomic sha256 update; reviewer: 0 critical/high
 - P1.3 | 2026-12-03 | 10/10 | 58 tests pass (cov 95%), ruff clean; real fetch: KYC 461 KB, CB_CREDIT 829 KB, CIC 265 KB, all HTML, 0 failures | per-hop RBI allowlist, size cap, Retry-After honoured; reviewers: 1 high (batch abort on OSError) fixed
 - P1.4 | 2026-12-03 | 10/10 | 90 tests pass, ruff clean; KYC 569 / CB_CREDIT 111 (Ch. III) / CIC 281 paragraphs; unparsed 0, empty 0, unresolved footnote refs 0 | 15 duplicate ids, all in CIC §41 (source numbering restarts in illustrations; kept as #2); reviewers: 1 crash (security) + 1 high fixed; "(a)"-restart nesting left as reported duplicate by design
+- D1 | 2026-12-03 | 10/10 | 128 tests pass (repository 93% cov), ruff clean; migrations applied twice on data/reglens.db (1 then 0) | schema v1 approved; HMAC-SHA256 question hash (QUESTION_HASH_KEY); reviewers: 0 critical/high, 7 medium fixed

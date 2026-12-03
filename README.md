@@ -42,6 +42,9 @@ variables, then `.env`. Every key is listed in `.env.example`:
 | `FETCH_MAX_WAIT_S` | `60` | Cap on any single wait, including server `Retry-After` |
 | `FETCH_DELAY_S` | `3` | Pause between documents |
 | `FETCH_MAX_BYTES` | `30000000` | Download size cap |
+| `DB_FILE` | `reglens.db` | SQLite audit store under `DATA_DIR` (ADR-002) |
+| `STORE_QUESTION_TEXT` | `false` | Store raw question text; otherwise only the keyed hash |
+| `QUESTION_HASH_KEY` | unset | Secret (>= 32 chars) for the HMAC-SHA256 question hash; required to log queries |
 
 Invalid values fail at startup with a validation error. Never read `os.environ` directly.
 
@@ -68,6 +71,12 @@ every redirect hop. Exit codes: 0 all fetched, 1 some failed, 2 configuration er
   Digital Lending).
 - The report counts every block (headings, numbered, merged, footnotes, table of contents,
   out of scope, empty, unparsed), so nothing is dropped silently.
+
+## Database
+
+`python -m reglens.cli db migrate` creates or upgrades `data/reglens.db` (safe to re-run);
+`python -m reglens.cli db status` shows the schema version and row counts without writing.
+Schema: `src/reglens/db/schema.sql`; all SQL lives in `src/reglens/db/repository.py`.
 
 ## Common commands
 

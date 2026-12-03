@@ -22,10 +22,10 @@ Change pipeline: version A + version B -> paragraph alignment (deterministic: id
 Modules in src/reglens/: config, models, sources, fetch, parse, chunk, index, retrieve, generate, verify, diff, cli, api, ui; evaluation in eval/.
 
 ## 7. Stack
-Python 3.13; google-genai (Gemini generation + embeddings, model names in config, verified against current docs); ChromaDB (local, persistent); rank_bm25; httpx; beautifulsoup4 + lxml (PDF fallback: pymupdf); pydantic; FastAPI; Streamlit; pytest; ruff; Docker; GitHub Actions; Google Cloud Run.
+Python 3.13; LangChain (embeddings, vector store, BM25 + hybrid retrieval, answer chain; ADR-002) over google-genai via langchain-google-genai (model names in config, verified against current docs); ChromaDB (local, persistent) via langchain-chroma; rank_bm25; SQLite (audit log, eval runs, versions, change records; ADR-002); httpx; beautifulsoup4 + lxml (PDF fallback: pymupdf); pydantic; FastAPI; Streamlit; pytest; ruff; Docker; GitHub Actions; Google Cloud Run.
 
 ## 8. Data model
-Paragraph: doc_id, para_id, heading_path, text, footnotes, amendment_refs, source_url, version_date.
+Paragraph: doc_id, para_id, seq, chapter, heading_path, text, footnotes, amendment_refs, source_url, version_date. (seq and chapter approved 2026-12-03 for ordering and chapter scoping.)
 Chunk: chunk_id, doc_id, para_id, heading_path, text, content_hash.
 Answer: text, citations[{doc_id, para_id, url}], refused (bool), confidence, latency_ms, tokens_in, tokens_out, cost_inr.
 ChangeRecord: doc_id, old_para_id, new_para_id, change_type (added|removed|modified|tightened|relaxed|renumbered), summary, effective_date, evidence_old, evidence_new, confidence.

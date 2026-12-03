@@ -9,6 +9,9 @@ requires-python = ">=3.13"
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
+[tool.setuptools.package-data]
+reglens = ["db/*.sql"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

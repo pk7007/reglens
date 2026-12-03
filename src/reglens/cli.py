@@ -18,7 +18,31 @@ def build_parser() -> argparse.ArgumentParser:
     fetch.add_argument("--doc", action="append", dest="docs", help="doc_id (repeatable)")
     parse = sub.add_parser("parse", help="parse data/raw into data/processed/<doc_id>.jsonl")
     parse.add_argument("--doc", action="append", dest="docs", help="doc_id (repeatable)")
+    db = sub.add_parser("db", help="SQLite audit store (data/reglens.db)")
+    db.add_argument("action", choices=["migrate", "status"])
     return parser
+
+
+def _cmd_db(args: argparse.Namespace, settings: Settings) -> int:
+    from reglens.db import repository as repo
+
+    if args.action == "status" and not settings.db_path.is_file():
+        logger.info("no database at %s (run: reglens db migrate)", settings.db_path)
+        return 0
+    conn = repo.connect(settings.db_path)
+    try:
+        if args.action == "migrate":
+            applied = repo.migrate(conn)
+            logger.info(
+                "migrations applied: %d; schema version %d", applied, repo.schema_version(conn)
+            )
+            return 0
+        version = repo.schema_version(conn)
+        counts = {t: repo.count_rows(conn, t) for t in repo.TABLES} if version else {}
+        logger.info("schema version %d; rows: %s", version, counts or "no schema (run migrate)")
+        return 0
+    finally:
+        conn.close()
 
 
 def _cmd_parse(args: argparse.Namespace, settings: Settings) -> int:
@@ -89,6 +113,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_fetch(args, settings)
         if args.command == "parse":
             return _cmd_parse(args, settings)
+        if args.command == "db":
+            return _cmd_db(args, settings)
     except RegLensError as exc:
         logger.error("%s", exc)
         return 2

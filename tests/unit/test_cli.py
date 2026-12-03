@@ -73,3 +73,14 @@ def test_parse_command_failure_and_unknown(monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setattr(cli, "get_settings", lambda: s)
     assert cli.main(["parse", "--doc", "SAMPLE"]) == 1
     assert cli.main(["parse", "--doc", "NOPE"]) == 2
+
+
+def test_db_migrate_twice_and_status(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    monkeypatch.setattr(cli, "get_settings", lambda: s)
+    assert cli.main(["db", "status"]) == 0
+    assert not s.db_path.exists()  # status never creates the database
+    assert cli.main(["db", "migrate"]) == 0
+    assert cli.main(["db", "migrate"]) == 0
+    assert cli.main(["db", "status"]) == 0
+    assert s.db_path.is_file()
