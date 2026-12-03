@@ -3,7 +3,7 @@
 State: Phases 0-4, P5.2, P5.4, P6.1-6.2, P7.1, P7.4-7.5, P8 done and pushed (origin/main 25e5bf5+).
 217 tests pass, 91% cov. Dev metrics: all met except p95 latency 15.8 s (< 6 s target).
 
-## Resume
+## Resume (full steps: docs/SOP_RESUME.md)
 ```powershell
 git pull; .venv\Scripts\Activate.ps1; pytest -q
 ```
