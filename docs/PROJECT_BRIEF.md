@@ -1,7 +1,7 @@
 # RegLens: Project Brief
 
 ## 1. Summary
-RegLens answers questions about RBI regulations with paragraph-level citations, refuses when the answer is not in its sources, and detects what changed between versions of a regulation (added, removed, tightened, relaxed), with effective dates. It uses only public RBI documents. It is a one-month MVP built by an AI/ML intern at Saksoft (Dec 2026).
+RegLens answers questions about RBI regulations with paragraph-level citations, refuses when the answer is not in its sources, and detects what changed between versions of a regulation (added, removed, tightened, relaxed), with effective dates. It uses only public RBI documents. It is an MVP built in phases by an AI/ML intern at Saksoft.
 
 ## 2. Problem
 Banks, NBFCs and fintechs receive frequent RBI circulars and amendments. Compliance teams read them manually to find what changed and which policies are affected. This is slow, costly and error-prone; missed changes create regulatory risk.
@@ -41,7 +41,7 @@ Faithfulness: claim-level check of each answer sentence against cited text (LLM 
 Tuning uses a dev split; final numbers are reported on a held-out split only.
 
 ## 11. Risks
-Messy RBI HTML/PDF (budget time for parsing); intern's limited domain knowledge (read the KYC Master Direction first); Gemini free-tier rate limits (cache, batch, backoff); legal-accuracy risk (citations, refusal, disclaimer); Cloud Run needs a GCP project with billing (fallback: local demo); one-month timeline (Weeks 1-3 are the core; Week 4 is packaging).
+Messy RBI HTML/PDF (budget time for parsing); intern's limited domain knowledge (read the KYC Master Direction first); Gemini free-tier rate limits (cache, batch, backoff); legal-accuracy risk (citations, refusal, disclaimer); Cloud Run needs a GCP project with billing (fallback: local demo); scope (Phases 1-4 are the core; Phases 5-6 are product and release).
 
 ## 12. Deliverables
 Working CLI + API + UI; eval reports with metrics; architecture doc; README; demo script; final report and presentation for the manager.
