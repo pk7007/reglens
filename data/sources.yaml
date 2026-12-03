@@ -1,0 +1,3 @@
+# RBI source documents (filled in Phase 1 after the user confirms the URLs).
+# Fields per document: doc_id, title, url, format (html|pdf), issue_date, last_amended, sha256
+documents: []

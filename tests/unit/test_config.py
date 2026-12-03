@@ -104,16 +104,16 @@ def test_api_key_not_in_validation_error(monkeypatch: pytest.MonkeyPatch) -> Non
     assert FAKE_KEY not in str(exc.value)
 
 
-def test_app_main_logs_without_key(
+def test_cli_main_logs_without_key(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    import app
+    from reglens import cli
 
     get_settings.cache_clear()
     monkeypatch.setenv("GEMINI_API_KEY", FAKE_KEY)
     caplog.set_level(logging.INFO)
     try:
-        app.main()
+        assert cli.main([]) == 0
     finally:
         get_settings.cache_clear()
     assert "gemini_api_key=set" in caplog.text

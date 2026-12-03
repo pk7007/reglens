@@ -1,14 +1,17 @@
-# Saksoft AI/ML Internship Project
+# RegLens
+
+Regulatory change intelligence for banking: cited Q&A and change detection over public RBI
+documents. Internship MVP (Saksoft). Informational only, verify against the official RBI text.
 
 ## Layout
 
 ```
-app.py                     entry point
-src/reglens/               project package (config.py holds paths/settings)
-data/raw, data/processed   datasets (git-ignored)
-models/                    trained model artifacts (git-ignored)
-notebooks/                 exploration notebooks
-tests/                     pytest tests
+src/reglens/        package: config, sources, fetch, parse, chunk, index, retrieve,
+                    generate, verify, diff, cli, api, ui, logging_setup, errors
+tests/unit, tests/integration, tests/fixtures   pytest (no network; saved HTML fixtures)
+eval/               smoke.jsonl, qa.jsonl (dev/held-out), changes.jsonl, *_report.md
+data/sources.yaml   committed source list; data/raw|processed|index|cache are git-ignored
+docs/               brief, roadmap, architecture, runbook, audit, demo script, final report
 ```
 
 ## Setup (Windows PowerShell)
@@ -38,8 +41,10 @@ Invalid values fail at startup with a validation error. Never read `os.environ` 
 ## Common commands
 
 ```powershell
-python app.py        # run
-pytest               # tests
+python -m reglens.cli # run (subcommands from Phase 1)
+pytest -q            # tests
+pytest -q --cov      # tests + coverage
 ruff check .         # lint
 ruff format .        # format
+pip-audit -r requirements.txt  # dependency audit
 ```

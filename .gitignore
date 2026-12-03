@@ -9,32 +9,41 @@ dist/
 .venv/
 venv/
 
-# Secrets / local config
+# Secrets / local config (only .env.example is committed)
 .env
+.env.*
+!.env.example
 
 # Tooling caches
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
 .coverage
+coverage.xml
 htmlcov/
 .ipynb_checkpoints/
 
-# Data and model artifacts (keep folders, not contents)
+# Data artifacts: only data/sources.yaml is committed
+data/*
+!data/sources.yaml
+!data/raw/
+!data/processed/
 data/raw/*
 data/processed/*
-data/index/
-models/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
-!models/.gitkeep
+data/raw_manual/
+data/index/
+data/cache/
 
 # Experiment tracking
 mlruns/
 wandb/
 
-# OS / editor
+# OS / IDE (shared VS Code settings are committed)
 .DS_Store
 Thumbs.db
-.vscode/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 .idea/

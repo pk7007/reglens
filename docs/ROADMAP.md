@@ -1,46 +1,74 @@
 # RegLens Roadmap (tick tasks as done)
-Phases run in order; no fixed dates. Move to the next task as soon as the current one passes the Quality Gate.
-Tags: [MUST] / [SHOULD] mark production-hardening items.
+Phases run in order. Stop at each phase's "Done when" and wait for the user's "ok".
+Targets (held-out split only): hit@5 >= 90% | faithfulness >= 95% | refusal accuracy >= 90% | change recall >= 90%, precision >= 85% | p95 latency < 6 s | cost < Rs 1/query.
 
-## Phase 1: Foundation
-- [x] P1.1 [MUST] Config and secrets: pydantic-settings replaces ad-hoc config; .env.example lists every key. AC: `pytest -q tests/test_config.py` passes, including a test that GEMINI_API_KEY never appears in captured log output.
-- [ ] P1.2 [MUST] Structured JSON logging setup used by all modules. AC: `pytest -q -k logging` passes; a sample log line is valid JSON with level, module and message.
-- [ ] P1.3 [MUST] Resilience helper: retries with exponential backoff and timeouts (tenacity) for Gemini and HTTP calls; graceful "service unavailable" error. AC: `pytest -q -k resilience` passes with mocked timeouts, 429s and 5xx errors.
-- [ ] P1.4 [MUST] CI: GitHub Actions workflow running ruff, pytest and pip-audit on push; pinned requirements. AC: `gh run list --limit 1` shows the latest run on main as success.
+## Phase 0: Foundation
+- [x] P0.1 Layout, config files, .gitignore, pyproject (ruff, pytest, coverage). AC: every path in the agreed structure exists; `ruff check --quiet .` and `pytest -q` pass.
+- [x] P0.2 Install approval: pinned package list shown and approved; installed; requirements*.txt pinned. AC: `pip check` clean; pins match `pip freeze`.
+- [x] P0.3 VS Code extensions (python, pylance, ruff, GitHub PRs) installed after approval. AC: `code --list-extensions` shows all four.
+- [x] P0.4 CLAUDE.md (< 60 lines) and this roadmap. AC: line count shown.
+Done when: ruff and pytest pass on the skeleton; git status clean apart from intended files; commit `feat: scaffold` pushed with no secrets.
 
-## Phase 2: Ingestion and cited Q&A
-- [ ] P2.1 Sources: find current in-force RBI versions of the 3 docs; write data/sources.yaml (doc_id, title, url, format, issue_date, last_amended). AC: URLs shown to user and confirmed before fetching; HTML preferred. If rbi.org.in blocks automated fetching, stop and ask the user to download manually into data/raw_manual/.
-- [ ] P2.2 Fetch + parse: polite fetch through the P1.3 helper (only URLs from sources.yaml); structure-aware parser keeping the numbering hierarchy, headings, footnotes and amendment_refs; output data/processed/<doc_id>.jsonl. AC: fixture-based tests for numbering, heading_path and amendment refs; per-doc paragraph counts; unparsed items logged.
-- [ ] P2.3 Chunk + index: paragraph-preserving chunks with heading prefix; Gemini embeddings cached by hash; Chroma + BM25; RRF fusion. AC: tests for chunk rules and fusion; vector vs BM25 vs hybrid compared on 3 queries.
-- [ ] P2.4 Cited Q&A: answers only from context with [DOC_ID §para_id] citations, refusal below a threshold, disclaimer; CLI fetch|parse|index|ask. AC: 5 demo questions incl. 1 refusal shown; `ask` emits one JSON log line with latency, tokens, cost, model version and sources.
-- [ ] P2.5 Smoke eval: 15 questions (12 answerable, 3 not covered), shown to user for review before running; report hit@5, refusal, latency, cost in eval/smoke_report.md.
+## Phase 1: Sources and parsing
+- [ ] P1.1 Find current in-force versions of the 3 RBI documents; record issue and amendment dates. AC: URLs shown to the user and confirmed before fetching. If rbi.org.in blocks automated access, stop and ask for a manual download into data/raw_manual/.
+- [ ] P1.2 data/sources.yaml: doc_id, title, url, format, issue_date, last_amended, sha256. AC: pydantic-validated by sources.py; unit tests.
+- [ ] P1.3 Polite fetch (delay, user-agent, timeouts, retries with backoff) into data/raw/. AC: tests with mocked HTTP for 200, 429, 5xx and timeout; sha256 recorded.
+- [ ] P1.4 Structure-aware parser: paragraphs with numbering hierarchy, heading_path, footnotes, amendment_refs, source_url, version_date; unparsed items logged; output data/processed/<doc_id>.jsonl. AC: fixture tests for numbering, heading path, amendment refs; no network.
+Done when: parse report shows paragraph counts per document and zero silent drops; tests pass; user has reviewed 3 sample records per document.
 
-## Phase 3: Evaluation and quality
-- [ ] P3.1 Full QA eval set: 60+ questions per brief section 10, dev/held-out split; user reviews them.
-- [ ] P3.2 Citation verifier: claim-level check; unsupported sentences removed or flagged. AC: faithfulness measured.
-- [ ] P3.3 Tuning experiments on the dev split only (chunking, top_k, fusion weights, optional LLM rerank of top 20); keep a change only if it measurably helps; log cost impact.
-- [ ] P3.4 Held-out eval report eval/qa_report.md: all metrics vs targets, 5 worst failures diagnosed.
+## Phase 2: Index and cited answers
+- [ ] P2.1 Paragraph-preserving chunks with heading prefix, never merged across sections. AC: unit tests for chunk rules.
+- [ ] P2.2 Gemini embeddings (model in config), cached by content hash, batched, with retries. AC: mocked tests prove cache hits skip the API.
+- [ ] P2.3 ChromaDB vector index (data/index) + BM25 + Reciprocal Rank Fusion; top_k and weights in config. AC: fusion unit tests; vector vs BM25 vs hybrid compared on 3 queries.
+- [ ] P2.4 generate.py: answers only from retrieved chunks with [DOC_ID §para_id]; refusal below threshold with closest paragraphs; disclaimer and version date; invalid citations dropped. AC: mocked tests for citation validation and refusal.
+- [ ] P2.5 CLI fetch | parse | index | ask; logs latency, tokens in/out, cost in Rs. AC: 5 demo questions (1 refusal) shown.
+- [ ] P2.6 Smoke set eval/smoke.jsonl: 15 questions (12 answerable, 3 not covered), shown to the user BEFORE running. AC: eval/smoke_report.md.
+Done when: retrieval modes compared on 3 queries; 5 demo questions shown; tests pass.
 
-## Phase 4: Change detection
-- [ ] P4.1 Collect 15-20 real amendment pairs (old/new text or circular + affected paragraphs); human-labelled gold changes in eval/changes.jsonl. Show to user for review.
-- [ ] P4.2 Version store: multiple versions per doc with version_date; query "as of" a date.
-- [ ] P4.3 Deterministic paragraph alignment (ids + text similarity), handling renumbering. AC: unit tests.
-- [ ] P4.4 LLM change classification + summary with evidence_old/evidence_new; CLI `diff`.
-- [ ] P4.5 Change eval: precision/recall vs gold in eval/changes_report.md.
+## Phase 3: Evaluation (user review)
+- [ ] P3.1 eval/qa.jsonl: 50 answerable (doc_id, para_id, reference answer) + 10+ not covered; dev ~40% / held-out ~60%. AC: user approves questions and expected paragraphs.
+- [ ] P3.2 verify.py: claim splitting, strict LLM judge against cited text, unsupported claims removed or flagged. AC: faithfulness rate reported; mocked tests.
+- [ ] P3.3 Tuning on dev only (chunk size, top_k, fusion weights, optional rerank); keep a change only if it measurably helps; log cost.
+- [ ] P3.4 Leakage check: code enforcing the split shown; final numbers from held-out only.
+- [ ] P3.5 eval/qa_report.md: every metric vs target, 5 worst failures diagnosed.
+Done when: held-out report exists, every target reported met or missed, leakage check shown.
+
+## Phase 4: Change detection (user labels)
+- [ ] P4.1 Collect 15-20 amendment pairs; eval/changes.jsonl from the user's template. AC: gold labels come from the user, never generated.
+- [ ] P4.2 Version store: multiple versions per doc with version_date; "as of" query. AC: unit tests.
+- [ ] P4.3 Deterministic alignment in code (IDs first, then text similarity; renumbering). AC: unit tests.
+- [ ] P4.4 LLM classification per aligned pair: added, removed, modified, tightened, relaxed, renumbered, with evidence_old/evidence_new; CLI `diff`. AC: mocked tests.
+- [ ] P4.5 eval/changes_report.md: precision and recall vs labels. AC: every miss explained.
+Done when: change report shows precision and recall vs targets with misses explained.
 
 ## Phase 5: Product
-- [ ] P5.1 [MUST] FastAPI: /ask, /diff and /health with pydantic schemas and error handling; input validation (question length limit, upload size limit, clear errors). AC: `pytest -q -k api` passes with one test per limit and per error.
-- [ ] P5.2 [SHOULD] API access control: API key header on all endpoints except /health. AC: `pytest -q -k api_key` passes, covering missing and wrong keys (401) and a valid key (200).
-- [ ] P5.3 Streamlit UI: ask, view citations, paste/select circular, view change report.
-- [ ] P5.4 [SHOULD] Dockerfile for the API. AC: `docker build` succeeds and `curl localhost:8000/health` returns 200 from the running container.
-- [ ] P5.5 Cloud Run deployment if a GCP project is available; otherwise a documented local demo.
+- [ ] P5.1 Streamlit UI: ask (citations, version dates) and change report; calls the same functions as the CLI.
+- [ ] P5.2 FastAPI /ask and /diff (only if Phase 4 is done): pydantic schemas, input validation, clear errors. AC: API tests per error.
+- [ ] P5.3 Dockerfile (non-root, pinned base, no data baked in) + .dockerignore. AC: clean clone builds; UI answers a sample question.
+- [ ] P5.4 CI ci.yml: ruff, pytest, pip-audit on push and PR. AC: latest run green.
+Done when: clean clone builds the image, UI answers a sample question, CI green.
 
-## Phase 6: Release
-- [ ] P6.1 [MUST] Test coverage: pytest-cov, target 80% on src/reglens core modules. AC: `pytest -q --cov=src/reglens --cov-fail-under=80` passes; report added to the Progress Log.
-- [ ] P6.2 [SHOULD] Reproducibility: content hashes in sources.yaml, eval results stamped with model and config version. AC: rebuilding the index twice gives the same index hash.
-- [ ] P6.3 [MUST] Runbook (docs/RUNBOOK.md): rebuild index, rotate key, read logs, roll back. AC: each step run once, with the result recorded in the runbook.
-- [ ] P6.4 Docs: README, docs/architecture.md, docs/demo_script.md, final report with metrics and limitations.
+## Phase 6: Production hardening
+- [x] P6.1 Secrets: pydantic-settings; .env.example with no values; test that secrets never appear in logs. (done early as old P1.1)
+- [ ] P6.2 Input limits: question length, upload size, file type. AC: one test per limit.
+- [ ] P6.3 Resilience: retries with backoff and timeouts on every network/API call; "service unavailable" on Gemini outage or 429. AC: mocked failure tests.
+- [ ] P6.4 No bare except; errors in errors.py with clear messages. AC: grep shows none.
+- [ ] P6.5 Structured JSON logs: latency, tokens, cost, model version, cited sources; no document dumps. AC: sample log line is valid JSON.
+- [ ] P6.6 Coverage >= 80% on core modules. AC: `pytest -q --cov --cov-fail-under=80` passes; number reported.
+- [ ] P6.7 Reproducibility: pinned versions, index hashes, eval reports stamped with model and config version.
+- [ ] P6.8 docs/RUNBOOK.md: rebuild index, rotate key, read logs, roll back, eval regression. AC: each step run once.
+- [ ] P6.9 pip-audit: every finding resolved or documented.
+Done when: the Phase 7 audit shows no Critical or High findings.
+
+## Phase 7: Audit, fix and delivery
+- [ ] P7.1 Full audit (ruff, pytest+cov, git-history secret scan with filenames only, pip-audit, bare excepts, unpinned deps, real API calls in tests, eval/exec/pickle, README/RUNBOOK claims vs code); docs/AUDIT.md scorecard, top 10 findings, verdict.
+- [ ] P7.2 Fix every Critical/High; re-audit; max 3 loops, then list what remains.
+- [ ] P7.3 Final Quality Gate with evidence and caps applied.
+- [ ] P7.4 Deployment: Cloud Run (max-instances cap, Secret Manager) only if a GCP project with billing exists; otherwise docs/DEMO_SCRIPT.md local demo.
+- [ ] P7.5 docs/FINAL_REPORT.md: problem, architecture, metrics vs targets (incl. misses), limitations, legal disclaimer, next steps.
+Done when: final score shown with evidence and caps applied.
 
 ## Progress Log
 (task id | date | gate score | key metrics | notes)
-- P1.1 | 2026-12-03 | 10/10 | 16 tests pass (14 config), ruff clean | pydantic-settings Settings + get_settings(); SecretStr key masked in logs/repr/dump/ValidationError; app.py migrated
+- P6.1 (was P1.1) | 2026-12-03 | 10/10 | 16 tests pass (14 config), ruff clean | pydantic-settings Settings + get_settings(); SecretStr key masked in logs/repr/dump/ValidationError; app.py migrated
+- P0.1-P0.4 | 2026-12-03 | n/a (phase gate) | 16 tests pass, 100% cov on skeleton, ruff clean, pip check clean, CLAUDE.md 41 lines | pip-audit: 5 open chromadb 1.5.9 vulns (no fix; see docs/AUDIT.md); tenacity pinned 9.1.4 (9.2.1 conflicts with google-genai 3.7.0)

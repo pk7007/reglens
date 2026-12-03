@@ -59,8 +59,12 @@ class Settings(BaseSettings):
         return self.data_dir / "processed"
 
     @property
-    def models_dir(self) -> Path:
-        return PROJECT_ROOT / "models"
+    def index_dir(self) -> Path:
+        return self.data_dir / "index"
+
+    @property
+    def cache_dir(self) -> Path:
+        return self.data_dir / "cache"
 
     def require_gemini_key(self) -> str:
         """Return the raw Gemini API key, or raise if it is not configured.

@@ -3,7 +3,7 @@ name = "saksoft-internship"
 version = "0.1.0"
 description = "Saksoft AI/ML internship project"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -14,11 +14,29 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
+addopts = "--strict-markers"
+markers = [
+    "integration: multi-module tests (still no network)",
+]
+
+[tool.coverage.run]
+source = ["src/reglens"]
+branch = true
+omit = ["src/reglens/ui.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ["if __name__ == .__main__.:"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py313"
+extend-exclude = ["data"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
+select = ["E", "F", "I", "B", "UP", "S", "BLE", "SIM", "PTH"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
