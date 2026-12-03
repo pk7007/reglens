@@ -70,7 +70,7 @@ Done when: clean clone builds the image, UI answer shown with citations, CI gree
 Done when: score reported with caps and evidence.
 
 ## Pending user input
-- Approve eval questions (Phase 5) before any held-out run.
+- Eval questions APPROVED by user 2026-12-03 (eval/qa.jsonl as committed); held-out run unlocked, not yet run.
 - Label 15-20 amendment pairs in eval/changes.jsonl (Phase 6); older document versions must be sourced first.
 
 ## Progress Log
