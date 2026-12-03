@@ -297,6 +297,14 @@ VALUES (?, ?, ?, 1)
 """
 _CURRENT_VERSION = "SELECT * FROM document_versions WHERE doc_id = ? AND is_current = 1"
 _LIST_VERSIONS = "SELECT * FROM document_versions WHERE doc_id = ? ORDER BY version_id"
+_VERSION_AS_OF = """
+SELECT * FROM document_versions WHERE doc_id = ? AND version_date <= ?
+ORDER BY version_date DESC, version_id DESC LIMIT 1
+"""
+_LATEST_VERSION = """
+SELECT version_id FROM document_versions WHERE doc_id = ?
+ORDER BY version_date DESC, version_id DESC LIMIT 1
+"""
 
 
 def add_document_version(
@@ -332,6 +340,23 @@ def get_current_version(conn: sqlite3.Connection, doc_id: str) -> VersionRow | N
 
 def list_versions(conn: sqlite3.Connection, doc_id: str) -> list[VersionRow]:
     return [_version(r) for r in _all(conn, _LIST_VERSIONS, (doc_id,))]
+
+
+def get_version_as_of(conn: sqlite3.Connection, doc_id: str, as_of: date) -> VersionRow | None:
+    """The version in force on ``as_of``: latest version_date on or before it."""
+    row = _one(conn, _VERSION_AS_OF, (doc_id, as_of.isoformat()))
+    return _version(row) if row else None
+
+
+def mark_latest_current(conn: sqlite3.Connection, doc_id: str) -> int | None:
+    """Make the version with the latest version_date current (after loading older versions)."""
+    with transaction(conn):
+        row = conn.execute(_LATEST_VERSION, (doc_id,)).fetchone()
+        if row is None:
+            return None
+        conn.execute(_CLEAR_CURRENT, (doc_id,))
+        conn.execute(_SET_CURRENT, (int(row[0]),))
+    return int(row[0])
 
 
 # ------------------------------------------------------------------ paragraphs
@@ -590,3 +615,17 @@ def list_change_records(conn: sqlite3.Connection, doc_id: str) -> list[ChangeRec
         )
         for r in _all(conn, _LIST_CHANGES, (doc_id,))
     ]
+
+
+def backup(conn: sqlite3.Connection, dest: Path) -> None:
+    """Consistent online copy via SQLite's backup API (safe while WAL is active)."""
+    if dest.exists():
+        raise StorageError(f"backup target already exists: {dest}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    target = sqlite3.connect(dest)
+    try:
+        conn.backup(target)
+    except sqlite3.Error as exc:
+        raise StorageError(f"backup failed: {exc}") from exc
+    finally:
+        target.close()

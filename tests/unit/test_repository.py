@@ -389,3 +389,14 @@ def test_no_sql_outside_repository() -> None:
         if p.name != "repository.py" and pattern.search(p.read_text(encoding="utf-8"))
     ]
     assert offenders == []
+
+
+def test_chroma_is_embedded_only() -> None:
+    """AUDIT.md suppresses ChromaDB server advisories: guard that no server API is used."""
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[2] / "src" / "reglens"
+    for path in src.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for banned in ("HttpClient", "AsyncHttpClient", "chromadb.Client(", "trust_remote_code"):
+            assert banned not in text, f"{path.name} uses {banned}"

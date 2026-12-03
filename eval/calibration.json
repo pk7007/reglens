@@ -1,0 +1,194 @@
+{
+  "threshold": 0.6865,
+  "split": "dev",
+  "dev_hash": "d04692bf2f321ebe",
+  "curve": [
+    {
+      "threshold": 0.0,
+      "accuracy": 0.8333,
+      "false_refusals": 0,
+      "false_answers": 5
+    },
+    {
+      "threshold": 0.6601,
+      "accuracy": 0.8667,
+      "false_refusals": 0,
+      "false_answers": 4
+    },
+    {
+      "threshold": 0.6609,
+      "accuracy": 0.9,
+      "false_refusals": 0,
+      "false_answers": 3
+    },
+    {
+      "threshold": 0.6668,
+      "accuracy": 0.9333,
+      "false_refusals": 0,
+      "false_answers": 2
+    },
+    {
+      "threshold": 0.674,
+      "accuracy": 0.9333,
+      "false_refusals": 0,
+      "false_answers": 2
+    },
+    {
+      "threshold": 0.699,
+      "accuracy": 1.0,
+      "false_refusals": 0,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.7748,
+      "accuracy": 0.9667,
+      "false_refusals": 1,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.7898,
+      "accuracy": 0.9333,
+      "false_refusals": 2,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.791,
+      "accuracy": 0.9333,
+      "false_refusals": 2,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.7993,
+      "accuracy": 0.9,
+      "false_refusals": 3,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8071,
+      "accuracy": 0.8667,
+      "false_refusals": 4,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8212,
+      "accuracy": 0.8333,
+      "false_refusals": 5,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8239,
+      "accuracy": 0.8,
+      "false_refusals": 6,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8267,
+      "accuracy": 0.7333,
+      "false_refusals": 8,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.829,
+      "accuracy": 0.7333,
+      "false_refusals": 8,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8346,
+      "accuracy": 0.6667,
+      "false_refusals": 10,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.835,
+      "accuracy": 0.6333,
+      "false_refusals": 11,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8364,
+      "accuracy": 0.6333,
+      "false_refusals": 11,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8386,
+      "accuracy": 0.6,
+      "false_refusals": 12,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8421,
+      "accuracy": 0.5333,
+      "false_refusals": 14,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8423,
+      "accuracy": 0.5333,
+      "false_refusals": 14,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8501,
+      "accuracy": 0.4667,
+      "false_refusals": 16,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8529,
+      "accuracy": 0.4333,
+      "false_refusals": 17,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8538,
+      "accuracy": 0.4,
+      "false_refusals": 18,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8542,
+      "accuracy": 0.3667,
+      "false_refusals": 19,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8549,
+      "accuracy": 0.3667,
+      "false_refusals": 19,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8596,
+      "accuracy": 0.3,
+      "false_refusals": 21,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8598,
+      "accuracy": 0.2667,
+      "false_refusals": 22,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8619,
+      "accuracy": 0.2333,
+      "false_refusals": 23,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8679,
+      "accuracy": 0.2333,
+      "false_refusals": 23,
+      "false_answers": 0
+    },
+    {
+      "threshold": 0.8729,
+      "accuracy": 0.2,
+      "false_refusals": 24,
+      "false_answers": 0
+    }
+  ],
+  "rule": "maximise retrieval-level refusal accuracy on dev; ties -> lowest threshold; final value = midpoint to the next lower observed score (margin). The model and verifier remain a second refusal gate"
+}
