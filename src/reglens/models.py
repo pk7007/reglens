@@ -8,6 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, mod
 
 ALLOWED_HOSTS = frozenset({"rbi.org.in", "www.rbi.org.in", "rbidocs.rbi.org.in"})
 SHA256_PATTERN = r"^[0-9a-f]{64}$"
+DOC_ID_PATTERN = r"^[A-Z][A-Z0-9_]{1,31}$"
+# RBI paragraph ids such as 38(1), 3(a)(ii), I-A, 41#2 (duplicate suffix); no spaces or newlines.
+PARA_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9()#.\-]{0,63}$"
 
 
 def check_allowed_url(url: str) -> str:
@@ -34,7 +37,7 @@ class SourceDoc(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    doc_id: str = Field(pattern=r"^[A-Z][A-Z0-9_]{1,31}$")
+    doc_id: str = Field(pattern=DOC_ID_PATTERN)
     title: str = Field(min_length=3)
     ref: str | None = None
     url: HttpUrl
@@ -106,3 +109,28 @@ class Paragraph(BaseModel):
     amendment_refs: list[AmendmentRef] = Field(default_factory=list)
     source_url: str
     version_date: date
+
+
+class Citation(BaseModel):
+    """A citation in an answer, rendered as [DOC_ID §para_id]."""
+
+    model_config = ConfigDict(frozen=True)
+
+    doc_id: str = Field(pattern=DOC_ID_PATTERN)
+    para_id: str = Field(pattern=PARA_ID_PATTERN)
+    url: str
+
+
+class Answer(BaseModel):
+    """A generated (or refused) answer, as in PROJECT_BRIEF §8."""
+
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    citations: list[Citation] = Field(default_factory=list)
+    refused: bool
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    latency_ms: int | None = Field(default=None, ge=0)
+    tokens_in: int | None = Field(default=None, ge=0)
+    tokens_out: int | None = Field(default=None, ge=0)
+    cost_inr: float | None = Field(default=None, ge=0)

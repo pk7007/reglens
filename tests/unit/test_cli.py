@@ -84,3 +84,32 @@ def test_db_migrate_twice_and_status(monkeypatch: pytest.MonkeyPatch, tmp_path) 
     assert cli.main(["db", "migrate"]) == 0
     assert cli.main(["db", "status"]) == 0
     assert s.db_path.is_file()
+
+
+def test_db_show_lists_recent_rows_without_question_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from pydantic import SecretStr
+
+    from reglens import audit
+    from reglens.db import repository as repo
+    from reglens.models import Answer
+
+    s = Settings(_env_file=None, data_dir=tmp_path, question_hash_key=SecretStr("k" * 40))
+    monkeypatch.setattr(cli, "get_settings", lambda: s)
+    assert cli.main(["db", "show"]) == 0
+    assert not s.db_path.exists()  # show never creates the database
+    assert cli.main(["db", "migrate"]) == 0
+    conn = repo.connect(s.db_path)
+    try:
+        ans = Answer(text="Not covered in the indexed RBI documents.", refused=True)
+        audit.log_answer(conn, s, "secret question text", ans, model_name="fake")
+        audit.record_eval_run(
+            conn, s, eval_set="smoke", split="dev", model_name="fake", metrics={"n": 1}
+        )
+    finally:
+        conn.close()
+    caplog.set_level("INFO", logger="reglens.cli")
+    assert cli.main(["db", "show", "--last", "3"]) == 0
+    assert "refused=True" in caplog.text and "set=smoke" in caplog.text
+    assert "secret question text" not in caplog.text

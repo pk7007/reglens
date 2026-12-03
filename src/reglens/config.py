@@ -4,6 +4,8 @@ Use ``get_settings()`` everywhere; never read ``os.environ`` directly. Secrets a
 ``SecretStr`` so they are masked in str/repr/model_dump output and logs.
 """
 
+import hashlib
+import json
 import logging
 from functools import lru_cache
 from pathlib import Path
@@ -88,6 +90,12 @@ class Settings(BaseSettings):
     def cache_dir(self) -> Path:
         return self.data_dir / "cache"
 
+    def config_hash(self) -> str:
+        """16-hex fingerprint of all non-secret settings, stamped on queries and eval runs."""
+        public = self.model_dump(mode="json", exclude=secret_field_names())
+        payload = json.dumps(public, sort_keys=True, default=str).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()[:16]
+
     def require_gemini_key(self) -> str:
         """Return the raw Gemini API key, or raise if it is not configured.
 
@@ -106,6 +114,15 @@ class Settings(BaseSettings):
             self.data_dir,
             "set" if self.gemini_api_key else "unset",
         )
+
+
+def secret_field_names() -> set[str]:
+    """Names of all SecretStr settings; these never enter config_hash or logs."""
+    return {
+        name
+        for name, field in Settings.model_fields.items()
+        if SecretStr in getattr(field.annotation, "__args__", (field.annotation,))
+    }
 
 
 @lru_cache(maxsize=1)

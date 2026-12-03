@@ -58,6 +58,14 @@ class QueryRow(_Row):
     model_name: str | None = None
     config_hash: str | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
+    status: Literal["ok", "error"] = "ok"
+    error_type: str | None = None
+
+    @model_validator(mode="after")
+    def _error_rows_have_no_answer(self) -> "QueryRow":
+        if self.status == "error" and (self.answer_text is not None or not self.error_type):
+            raise ValueError("an error row needs error_type and no answer_text")
+        return self
 
 
 class CitationRow(_Row):

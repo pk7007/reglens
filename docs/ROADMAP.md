@@ -19,7 +19,7 @@ Done when: parse report shows paragraph counts per document and zero silent drop
 ## Track D/L: LangChain and SQLite (ADR-002; inserted 2026-12-03, runs before Phase 2)
 - [x] D0 ADR-002 written; LangChain packages verified, approved, installed and pinned.
 - [x] D1 SQLite schema (schema.sql, numbered migrations, schema_version) and db/repository.py. AC: migrations idempotent; tests for inserts, reads, FK enforcement, rollback; user reviewed schema.
-- [ ] D2 Log every ask() (queries + query_citations, one transaction, question hash) and eval runs. AC: one row per query; failed generation logs an error row only.
+- [x] D2 Log every ask() (queries + query_citations, one transaction, question hash) and eval runs. AC: one row per query; failed generation logs an error row only.
 - [ ] L1 LangChain embeddings (langchain-google-genai) + Chroma (langchain-chroma) with separate content-hash cache. AC: fake-embedding tests; chunk counts and top-5 for 3 demo queries shown.
 - [ ] L2 BM25Retriever + EnsembleRetriever vs custom RRF. AC: comparison on 3 demo queries; chosen retriever in config.
 - [ ] L3 LangChain answer chain; refusal threshold/text and citation validation in our code; usage_metadata tokens and cost. AC: fake-LLM tests; 5 demo questions logged in data/reglens.db.
@@ -88,3 +88,4 @@ Done when: final score shown with evidence and caps applied.
 - P1.3 | 2026-12-03 | 10/10 | 58 tests pass (cov 95%), ruff clean; real fetch: KYC 461 KB, CB_CREDIT 829 KB, CIC 265 KB, all HTML, 0 failures | per-hop RBI allowlist, size cap, Retry-After honoured; reviewers: 1 high (batch abort on OSError) fixed
 - P1.4 | 2026-12-03 | 10/10 | 90 tests pass, ruff clean; KYC 569 / CB_CREDIT 111 (Ch. III) / CIC 281 paragraphs; unparsed 0, empty 0, unresolved footnote refs 0 | 15 duplicate ids, all in CIC §41 (source numbering restarts in illustrations; kept as #2); reviewers: 1 crash (security) + 1 high fixed; "(a)"-restart nesting left as reported duplicate by design
 - D1 | 2026-12-03 | 10/10 | 128 tests pass (repository 93% cov), ruff clean; migrations applied twice on data/reglens.db (1 then 0) | schema v1 approved; HMAC-SHA256 question hash (QUESTION_HASH_KEY); reviewers: 0 critical/high, 7 medium fixed
+- D2 | 2026-12-03 | 10/10 | 147 tests pass, ruff clean; migration 2 applied to data/reglens.db; sample query + eval run written and read back via `db show` | audit.py (log_answer/log_failure/audited/record_eval_run), HMAC key generated locally in .env (git-ignored); reviewers: 2 high (error masking, lost answer on DB error) fixed with fail-open; mediums fixed (asked_at, citation id patterns, error-row validator, secret fields derived)

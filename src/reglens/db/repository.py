@@ -34,6 +34,8 @@ from reglens.models import Paragraph
 
 logger = logging.getLogger(__name__)
 
+Connection = sqlite3.Connection  # re-exported so other modules never import sqlite3
+
 BUSY_TIMEOUT_S = 5.0
 MIGRATION_MARKER = "-- migration:"
 
@@ -384,8 +386,9 @@ def list_paragraphs(conn: sqlite3.Connection, version_id: int) -> list[Paragraph
 
 _INSERT_QUERY = """
 INSERT INTO queries (query_id, asked_at, question, question_sha256, answer_text, refused,
-    latency_ms, tokens_in, tokens_out, cost_inr, model_name, config_hash, confidence)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    latency_ms, tokens_in, tokens_out, cost_inr, model_name, config_hash, confidence,
+    status, error_type)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 _INSERT_CITATION = """
 INSERT INTO query_citations (query_id, doc_id, para_id, source_url, verified)
@@ -423,6 +426,8 @@ def log_query(conn: sqlite3.Connection, query: QueryRow, citations: Sequence[Cit
                 query.model_name,
                 query.config_hash,
                 query.confidence,
+                query.status,
+                query.error_type,
             ),
         )
         conn.executemany(
@@ -435,10 +440,19 @@ def log_query(conn: sqlite3.Connection, query: QueryRow, citations: Sequence[Cit
     return query_id
 
 
+_RECENT_QUERIES = "SELECT * FROM queries ORDER BY asked_at DESC, rowid DESC LIMIT ?"
+
+
 def get_query(conn: sqlite3.Connection, query_id: str) -> QueryRow | None:
     r = _one(conn, _GET_QUERY, (query_id,))
-    if r is None:
-        return None
+    return _query_row(r) if r is not None else None
+
+
+def list_recent_queries(conn: sqlite3.Connection, limit: int) -> list[QueryRow]:
+    return [_query_row(r) for r in _all(conn, _RECENT_QUERIES, (max(1, limit),))]
+
+
+def _query_row(r: sqlite3.Row) -> QueryRow:
     return QueryRow(
         query_id=r["query_id"],
         asked_at=datetime.fromisoformat(r["asked_at"]),
@@ -453,6 +467,8 @@ def get_query(conn: sqlite3.Connection, query_id: str) -> QueryRow | None:
         model_name=r["model_name"],
         config_hash=r["config_hash"],
         confidence=r["confidence"],
+        status=r["status"],
+        error_type=r["error_type"],
     )
 
 
@@ -499,10 +515,19 @@ def insert_eval_run(conn: sqlite3.Connection, run: EvalRunRow) -> str:
     return run_id
 
 
+_RECENT_EVAL_RUNS = "SELECT * FROM eval_runs ORDER BY started_at DESC, rowid DESC LIMIT ?"
+
+
 def get_eval_run(conn: sqlite3.Connection, run_id: str) -> EvalRunRow | None:
     r = _one(conn, _GET_EVAL_RUN, (run_id,))
-    if r is None:
-        return None
+    return _eval_row(r) if r is not None else None
+
+
+def list_eval_runs(conn: sqlite3.Connection, limit: int) -> list[EvalRunRow]:
+    return [_eval_row(r) for r in _all(conn, _RECENT_EVAL_RUNS, (max(1, limit),))]
+
+
+def _eval_row(r: sqlite3.Row) -> EvalRunRow:
     return EvalRunRow(
         run_id=r["run_id"],
         started_at=datetime.fromisoformat(r["started_at"]),

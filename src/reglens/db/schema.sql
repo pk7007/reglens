@@ -102,3 +102,9 @@ CREATE TABLE change_records (
 );
 
 CREATE INDEX change_records_doc ON change_records (doc_id);
+
+-- migration: 2 query_status
+-- Failed generations are logged as status 'error' rows with no answer and no citations.
+ALTER TABLE queries ADD COLUMN status TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok', 'error'));
+ALTER TABLE queries ADD COLUMN error_type TEXT;
+CREATE INDEX eval_runs_started_at ON eval_runs (started_at);

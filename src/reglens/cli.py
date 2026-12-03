@@ -19,14 +19,15 @@ def build_parser() -> argparse.ArgumentParser:
     parse = sub.add_parser("parse", help="parse data/raw into data/processed/<doc_id>.jsonl")
     parse.add_argument("--doc", action="append", dest="docs", help="doc_id (repeatable)")
     db = sub.add_parser("db", help="SQLite audit store (data/reglens.db)")
-    db.add_argument("action", choices=["migrate", "status"])
+    db.add_argument("action", choices=["migrate", "status", "show"])
+    db.add_argument("--last", type=int, default=5, help="rows to show (show)")
     return parser
 
 
 def _cmd_db(args: argparse.Namespace, settings: Settings) -> int:
     from reglens.db import repository as repo
 
-    if args.action == "status" and not settings.db_path.is_file():
+    if args.action in ("status", "show") and not settings.db_path.is_file():
         logger.info("no database at %s (run: reglens db migrate)", settings.db_path)
         return 0
     conn = repo.connect(settings.db_path)
@@ -36,6 +37,33 @@ def _cmd_db(args: argparse.Namespace, settings: Settings) -> int:
             logger.info(
                 "migrations applied: %d; schema version %d", applied, repo.schema_version(conn)
             )
+            return 0
+        if args.action == "show":
+            limit = max(1, min(args.last, 100))
+            for q in repo.list_recent_queries(conn, limit):
+                logger.info(
+                    "query %s %s status=%s refused=%s latency_ms=%s tokens=%s/%s cost_inr=%s "
+                    "model=%s",
+                    q.query_id,
+                    q.asked_at.isoformat(),
+                    q.status,
+                    q.refused,
+                    q.latency_ms,
+                    q.tokens_in,
+                    q.tokens_out,
+                    q.cost_inr,
+                    q.model_name,
+                )
+            for r in repo.list_eval_runs(conn, limit):
+                logger.info(
+                    "eval_run %s %s set=%s split=%s model=%s metrics=%s",
+                    r.run_id,
+                    r.started_at.isoformat(),
+                    r.eval_set,
+                    r.split,
+                    r.model_name,
+                    r.metrics,
+                )
             return 0
         version = repo.schema_version(conn)
         counts = {t: repo.count_rows(conn, t) for t in repo.TABLES} if version else {}

@@ -76,6 +76,12 @@ every redirect hop. Exit codes: 0 all fetched, 1 some failed, 2 configuration er
 
 `python -m reglens.cli db migrate` creates or upgrades `data/reglens.db` (safe to re-run);
 `python -m reglens.cli db status` shows the schema version and row counts without writing.
+`python -m reglens.cli db show --last 5` lists recent queries and eval runs (never the question text).
+Every answer is logged by `reglens.audit` as one `queries` row plus its `query_citations`, in one
+transaction, together with one structured `query_logged` log line; a failed generation writes one
+`status=error` row only. The question is stored as an HMAC-SHA256 digest keyed by `QUESTION_HASH_KEY`;
+its text is stored only when `STORE_QUESTION_TEXT=true`. Each row carries a `config_hash` of all
+non-secret settings.
 Schema: `src/reglens/db/schema.sql`; all SQL lives in `src/reglens/db/repository.py`.
 
 ## Common commands
