@@ -1,0 +1,1098 @@
+{
+  "metrics": {
+    "n": 30,
+    "hit_at_5": 1.0,
+    "refusal_accuracy": 1.0,
+    "faithfulness": 0.9697,
+    "p95_latency_s": 15.803,
+    "mean_cost_inr": 0.050868,
+    "errors": 0,
+    "extra": {
+      "mode": "rrf",
+      "refusal_threshold": 0.6865,
+      "split_hash": "d04692bf2f321ebe"
+    }
+  },
+  "results": [
+    {
+      "qid": "K01",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "KYC",
+          "42(1)"
+        ],
+        [
+          "KYC",
+          "42(2)"
+        ],
+        [
+          "KYC",
+          "42(5)(v)"
+        ],
+        [
+          "KYC",
+          "42(5)(iii)"
+        ],
+        [
+          "KYC",
+          "42(7)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8386,
+      "refused": false,
+      "answer": "The bank shall carry out periodic updation at least once in every two years for high-risk customers from the date of opening of the account or the last KYC updation [KYC §42(1)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 14830,
+      "cost_inr": 0.061477,
+      "error": null
+    },
+    {
+      "qid": "K03",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "KYC",
+          "42(1)"
+        ],
+        [
+          "KYC",
+          "42(2)"
+        ],
+        [
+          "KYC",
+          "42(6)"
+        ],
+        [
+          "KYC",
+          "20(1)"
+        ],
+        [
+          "KYC",
+          "42(7)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8423,
+      "refused": false,
+      "answer": "A bank shall carry out periodic updation of KYC once in every 10 years for low-risk customers from the date of opening of the account or the last KYC updation [KYC §42(1)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 9457,
+      "cost_inr": 0.058353,
+      "error": null
+    },
+    {
+      "qid": "K06",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "KYC",
+          "25"
+        ],
+        [
+          "KYC",
+          "25(8)"
+        ],
+        [
+          "KYC",
+          "26(2)"
+        ],
+        [
+          "KYC",
+          "25(6)"
+        ],
+        [
+          "KYC",
+          "25(3)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.7898,
+      "refused": false,
+      "answer": "The aggregate balance of all the deposit accounts of the customer shall not exceed Rupees One Lakh [KYC §25(3)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 2188,
+      "cost_inr": 0.03953,
+      "error": null
+    },
+    {
+      "qid": "K08",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "KYC",
+          "45(1)(iii)"
+        ],
+        [
+          "KYC",
+          "45(1)(v)"
+        ],
+        [
+          "KYC",
+          "45(2)"
+        ],
+        [
+          "KYC",
+          "45"
+        ],
+        [
+          "KYC",
+          "45(1)(i)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8421,
+      "refused": false,
+      "answer": "To open an account for a Politically Exposed Person, the bank must obtain approval from the senior management [KYC §45(1)(iii)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 1438,
+      "cost_inr": 0.037436,
+      "error": null
+    },
+    {
+      "qid": "K11",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "KYC",
+          "15(1)"
+        ],
+        [
+          "KYC",
+          "5(1)(xvii)"
+        ],
+        [
+          "KYC",
+          "15"
+        ],
+        [
+          "KYC",
+          "14(3)"
+        ],
+        [
+          "KYC",
+          "15(2)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8542,
+      "refused": false,
+      "answer": "The Principal Officer is a bank’s nominated officer at the management level who is responsible for furnishing information as per rule 8 of the Rules [KYC §5(1)(xvii)]. Additionally, the Principal Officer is responsible for ensuring compliance, monitoring transactions, and sharing and reporting information as required under the law or regulations [KYC §15(1)].",
+      "supported_claims": 2,
+      "judged_claims": 2,
+      "latency_ms": 16385,
+      "cost_inr": 0.048584,
+      "error": null
+    },
+    {
+      "qid": "K13",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "KYC",
+          "27(2)(vi)(d)"
+        ],
+        [
+          "KYC",
+          "5(1)(xiv)"
+        ],
+        [
+          "KYC",
+          "23(6)"
+        ],
+        [
+          "KYC",
+          "5(1)(xiv)(c)"
+        ],
+        [
+          "KYC",
+          "5(1)(x)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8596,
+      "refused": false,
+      "answer": "Officially Valid Documents include the passport, the driving licence, proof of possession of Aadhaar number, and the Voter's Identity Card issued by the Election Commission of India [KYC §5(1)(xiv)]. They also include the job card issued by NREGA and duly signed by an officer of the State Government, as well as the letter issued by the National Population Register containing details of name and address [KYC §5(1)(xiv)].",
+      "supported_claims": 2,
+      "judged_claims": 2,
+      "latency_ms": 6539,
+      "cost_inr": 0.067866,
+      "error": null
+    },
+    {
+      "qid": "K16",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "KYC",
+          "17(1)"
+        ],
+        [
+          "KYC",
+          "28(4)(iii)"
+        ],
+        [
+          "KYC",
+          "46(3)"
+        ],
+        [
+          "KYC",
+          "30"
+        ],
+        [
+          "KYC",
+          "17(2)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.791,
+      "refused": false,
+      "answer": "The bank shall not open any account in an anonymous or fictitious or benami name [KYC §17(1)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 2044,
+      "cost_inr": 0.033678,
+      "error": null
+    },
+    {
+      "qid": "K18",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "KYC",
+          "24"
+        ],
+        [
+          "KYC",
+          "24(1)"
+        ],
+        [
+          "KYC",
+          "5(1)(ix)"
+        ],
+        [
+          "KYC",
+          "5(1)(viii)"
+        ],
+        [
+          "KYC",
+          "5(1)(x)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8267,
+      "refused": false,
+      "answer": "Digital KYC means an authorised officer of the bank captures a live photo of the customer and officially valid document or the proof of possession of Aadhaar where offline verification cannot be carried out [KYC §5(1)(viii)]. This capture is done along with the latitude and longitude of the location where the live photo is being taken, as per the provisions contained in the Act [KYC §5(1)(viii)].",
+      "supported_claims": 2,
+      "judged_claims": 2,
+      "latency_ms": 12332,
+      "cost_inr": 0.056804,
+      "error": null
+    },
+    {
+      "qid": "K21",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "KYC",
+          "74(1)(iii)"
+        ],
+        [
+          "KYC",
+          "74(1)(iv)"
+        ],
+        [
+          "KYC",
+          "74(2)(i)(a)"
+        ],
+        [
+          "KYC",
+          "74(2)(iii)(a)"
+        ],
+        [
+          "KYC",
+          "74(2)(ii)(a)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8239,
+      "refused": false,
+      "answer": "Domestic wire transfers of ₹50,000 and above, where the originator is not an account holder of the ordering bank, must be accompanied by originator and beneficiary information as indicated for cross-border wire transfers [KYC §74(1)(iv)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 15803,
+      "cost_inr": 0.053927,
+      "error": null
+    },
+    {
+      "qid": "K23",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "KYC",
+          "45(2)"
+        ],
+        [
+          "KYC",
+          "45(1)(i)"
+        ],
+        [
+          "KYC",
+          "45(1)(v)"
+        ],
+        [
+          "KYC",
+          "45(1)(iii)"
+        ],
+        [
+          "KYC",
+          "45(1)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.7993,
+      "refused": false,
+      "answer": "Yes, the instructions regarding Politically Exposed Persons also apply to their family members or close associates [KYC §45(2)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 1925,
+      "cost_inr": 0.038755,
+      "error": null
+    },
+    {
+      "qid": "C01",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CB_CREDIT",
+          "9(1)"
+        ],
+        [
+          "CB_CREDIT",
+          "9(3)"
+        ],
+        [
+          "CB_CREDIT",
+          "7(1)"
+        ],
+        [
+          "CB_CREDIT",
+          "7(3)"
+        ],
+        [
+          "CB_CREDIT",
+          "10(4)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8346,
+      "refused": false,
+      "answer": "A bank must provide a Key Fact Statement (KFS) as per the instructions contained in the Reserve Bank of India (Commercial Banks - Responsible Business Conduct) Directions, 2025 [CB_CREDIT §9(1)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 6292,
+      "cost_inr": 0.045258,
+      "error": null
+    },
+    {
+      "qid": "C03",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CB_CREDIT",
+          "11(1)"
+        ],
+        [
+          "CB_CREDIT",
+          "11(2)"
+        ],
+        [
+          "CB_CREDIT",
+          "11"
+        ],
+        [
+          "CB_CREDIT",
+          "10(5)"
+        ],
+        [
+          "CB_CREDIT",
+          "27(1)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.829,
+      "refused": false,
+      "answer": "During the cooling-off period, a borrower may exit a digital loan by paying the principal and the proportionate APR without any penalty [CB_CREDIT §11(1)]. Additionally, the bank may retain a reasonable one-time processing fee if the customer exits during this period [CB_CREDIT §11(2)].",
+      "supported_claims": 2,
+      "judged_claims": 2,
+      "latency_ms": 1528,
+      "cost_inr": 0.061758,
+      "error": null
+    },
+    {
+      "qid": "C06",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CB_CREDIT",
+          "10(2)"
+        ],
+        [
+          "CB_CREDIT",
+          "10(1)"
+        ],
+        [
+          "CB_CREDIT",
+          "25(3)"
+        ],
+        [
+          "CB_CREDIT",
+          "10"
+        ],
+        [
+          "CB_CREDIT",
+          "10(5)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8071,
+      "refused": false,
+      "answer": "A bank must ensure that loan servicing and repayment are executed by the borrower directly in the bank's account without any pass-through or pool account of any third party, including the accounts of a lending service provider (LSP) [CB_CREDIT §10(2)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 1913,
+      "cost_inr": 0.055202,
+      "error": null
+    },
+    {
+      "qid": "C08",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CB_CREDIT",
+          "8(2)"
+        ],
+        [
+          "CB_CREDIT",
+          "8(1)"
+        ],
+        [
+          "CB_CREDIT",
+          "9(3)"
+        ],
+        [
+          "CB_CREDIT",
+          "13(1)"
+        ],
+        [
+          "CB_CREDIT",
+          "8"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8364,
+      "refused": false,
+      "answer": "A bank shall ensure that there is no automatic increase in credit limit unless an explicit request is received, evaluated, and kept on record from the borrower for such increase [CB_CREDIT §8(2)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 6782,
+      "cost_inr": 0.041184,
+      "error": null
+    },
+    {
+      "qid": "C11",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CB_CREDIT",
+          "14(4)"
+        ],
+        [
+          "CB_CREDIT",
+          "14(2)"
+        ],
+        [
+          "CB_CREDIT",
+          "14(3)"
+        ],
+        [
+          "CB_CREDIT",
+          "14"
+        ],
+        [
+          "CB_CREDIT",
+          "13(4)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8549,
+      "refused": false,
+      "answer": "A bank must ensure that all data is stored only in servers located within India, while also ensuring compliance with statutory obligations and regulatory instructions [CB_CREDIT §14(4)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 2301,
+      "cost_inr": 0.042979,
+      "error": null
+    },
+    {
+      "qid": "C13",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CB_CREDIT",
+          "12(1)"
+        ],
+        [
+          "CB_CREDIT",
+          "12(2)"
+        ],
+        [
+          "CB_CREDIT",
+          "18(4)(ii)"
+        ],
+        [
+          "CB_CREDIT",
+          "12"
+        ],
+        [
+          "CB_CREDIT",
+          "12(3)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8501,
+      "refused": false,
+      "answer": "A bank, and its LSP which has an interface with the borrower, must designate nodal grievance redressal officers to deal with digital lending related complaints and issues raised by the borrower [CB_CREDIT §12(1)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 11012,
+      "cost_inr": 0.038095,
+      "error": null
+    },
+    {
+      "qid": "C16",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CB_CREDIT",
+          "7(1)"
+        ],
+        [
+          "CB_CREDIT",
+          "7(3)"
+        ],
+        [
+          "CB_CREDIT",
+          "7(4)"
+        ],
+        [
+          "CB_CREDIT",
+          "7(2)"
+        ],
+        [
+          "CB_CREDIT",
+          "7"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8538,
+      "refused": false,
+      "answer": "The digital view of loan offers must include the names of the lenders extending the offer, the amount and tenor of the loan, the APR, the monthly repayment obligation, and any applicable penal charges [CB_CREDIT §7(3)]. This information must be presented in a way that allows the borrower to make a fair comparison between the various offers [CB_CREDIT §7(3)]. Additionally, a link to the Key Fact Statement (KFS) must be provided for each lender [CB_CREDIT §7(3)].",
+      "supported_claims": 3,
+      "judged_claims": 3,
+      "latency_ms": 5634,
+      "cost_inr": 0.098058,
+      "error": null
+    },
+    {
+      "qid": "C18",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CB_CREDIT",
+          "9(6)"
+        ],
+        [
+          "CB_CREDIT",
+          "10(5)"
+        ],
+        [
+          "CB_CREDIT",
+          "6(5)"
+        ],
+        [
+          "CB_CREDIT",
+          "10(1)"
+        ],
+        [
+          "CB_CREDIT",
+          "27(1)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8679,
+      "refused": false,
+      "answer": "In case of a loan default, when a recovery agent is assigned or changed, the particulars of the authorised recovery agent must be communicated to the borrower through email or SMS before they contact the borrower [CB_CREDIT §9(6)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 5994,
+      "cost_inr": 0.05339,
+      "error": null
+    },
+    {
+      "qid": "I01",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CIC",
+          "21(7)"
+        ],
+        [
+          "CIC",
+          "9"
+        ],
+        [
+          "CIC",
+          "4(2)"
+        ],
+        [
+          "CIC",
+          "3"
+        ],
+        [
+          "CIC",
+          "20(3)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8212,
+      "refused": false,
+      "answer": "Credit scores are calibrated from 300 to 900 by a credit information company to enable common classification and facilitate easy and consistent understanding and interpretation [CIC §21(7)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 7061,
+      "cost_inr": 0.048048,
+      "error": null
+    },
+    {
+      "qid": "I03",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CIC",
+          "41(1)"
+        ],
+        [
+          "CIC",
+          "41(2)"
+        ],
+        [
+          "CIC",
+          "41(4)"
+        ],
+        [
+          "CIC",
+          "41(1)(iii)"
+        ],
+        [
+          "CIC",
+          "41(1)(i)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8529,
+      "refused": false,
+      "answer": "Complainants are entitled to a compensation of ₹100 per calendar day if their complaint is not resolved within thirty calendar days from the date of initial filing with a CI or CIC [CIC §41(1)].",
+      "supported_claims": 1,
+      "judged_claims": 2,
+      "latency_ms": 10296,
+      "cost_inr": 0.077906,
+      "error": null
+    },
+    {
+      "qid": "I06",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CIC",
+          "19(4)"
+        ],
+        [
+          "CIC",
+          "25(3)"
+        ],
+        [
+          "CIC",
+          "14(4)(ii)"
+        ],
+        [
+          "CIC",
+          "38"
+        ],
+        [
+          "CIC",
+          "39"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.835,
+      "refused": false,
+      "answer": "A Credit Information Company (CIC) must undertake periodic exercises or checks at least once in a quarter to identify identifier inconsistencies in its database [CIC §19(4)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 1414,
+      "cost_inr": 0.046112,
+      "error": null
+    },
+    {
+      "qid": "I08",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CIC",
+          "27"
+        ],
+        [
+          "CIC",
+          "30"
+        ],
+        [
+          "CIC",
+          "29"
+        ],
+        [
+          "CIC",
+          "31"
+        ],
+        [
+          "CIC",
+          "35"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8598,
+      "refused": false,
+      "answer": "A Technical Working Group is formed in order to institutionalize a continuing mechanism for reviewing and making changes where necessary in the data formats [CIC §27].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 1962,
+      "cost_inr": 0.034012,
+      "error": null
+    },
+    {
+      "qid": "I11",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CIC",
+          "41(1)(iii)"
+        ],
+        [
+          "CIC",
+          "CHVII-1"
+        ],
+        [
+          "CIC",
+          "41(1)"
+        ],
+        [
+          "CIC",
+          "41(4)(e)(iv)"
+        ],
+        [
+          "CIC",
+          "41(2)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.7748,
+      "refused": false,
+      "answer": "A credit institution gets 21 days for the complete resolution of the complaint [CIC §41(1)(iii)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 1610,
+      "cost_inr": 0.041466,
+      "error": null
+    },
+    {
+      "qid": "I13",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CIC",
+          "16(4)"
+        ],
+        [
+          "CB_CREDIT",
+          "17(1)"
+        ],
+        [
+          "CIC",
+          "16(3)"
+        ],
+        [
+          "CIC",
+          "16(7)"
+        ],
+        [
+          "CIC",
+          "14(4)(ii)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8729,
+      "refused": false,
+      "answer": "The information regarding Unhedged Foreign Currency Exposure of individual borrowers must be reported on a fortnightly basis to the CICs [CIC §16(4)]. This reporting must be done by the lending Credit Institution for solo lenders, the consortium leader for consortium arrangements, or the largest lender for multiple lending arrangements [CIC §16(4)].",
+      "supported_claims": 2,
+      "judged_claims": 2,
+      "latency_ms": 6391,
+      "cost_inr": 0.066765,
+      "error": null
+    },
+    {
+      "qid": "I16",
+      "split": "dev",
+      "answerable": true,
+      "retrieved": [
+        [
+          "CIC",
+          "45(iii)"
+        ],
+        [
+          "CIC",
+          "25(4)"
+        ],
+        [
+          "CIC",
+          "25(2)"
+        ],
+        [
+          "CIC",
+          "41(1)(ii)"
+        ],
+        [
+          "CIC",
+          "21(4)"
+        ]
+      ],
+      "hit": true,
+      "max_relevance": 0.8619,
+      "refused": false,
+      "answer": "Following a dispute regarding a credit information report, if it is established that the reason for the dispute lies with the credit information company itself or with the information provided by a member credit institution, the credit information company may provide a free copy of the same type of credit information report to the customer after correction [CIC §45(iii)].",
+      "supported_claims": 1,
+      "judged_claims": 1,
+      "latency_ms": 7050,
+      "cost_inr": 0.052466,
+      "error": null
+    },
+    {
+      "qid": "U01",
+      "split": "dev",
+      "answerable": false,
+      "retrieved": [
+        [
+          "KYC",
+          "6(1)"
+        ],
+        [
+          "KYC",
+          "11"
+        ],
+        [
+          "KYC",
+          "44(3)"
+        ],
+        [
+          "KYC",
+          "42(3)(vii)"
+        ],
+        [
+          "KYC",
+          "66(2)"
+        ]
+      ],
+      "hit": null,
+      "max_relevance": 0.6609,
+      "refused": true,
+      "answer": "Not covered in the indexed RBI documents. Closest paragraphs: [KYC §6(1)], [KYC §11], [KYC §44(3)].",
+      "supported_claims": 0,
+      "judged_claims": 0,
+      "latency_ms": 13,
+      "cost_inr": null,
+      "error": null
+    },
+    {
+      "qid": "U03",
+      "split": "dev",
+      "answerable": false,
+      "retrieved": [
+        [
+          "CB_CREDIT",
+          "26(1)"
+        ],
+        [
+          "KYC",
+          "3"
+        ],
+        [
+          "CIC",
+          "4(3)(i)(a)"
+        ],
+        [
+          "KYC",
+          "5(1)(xix)"
+        ],
+        [
+          "CB_CREDIT",
+          "29(2)"
+        ]
+      ],
+      "hit": null,
+      "max_relevance": 0.6722,
+      "refused": true,
+      "answer": "Not covered in the indexed RBI documents. Closest paragraphs: [CB_CREDIT §26(1)], [KYC §3], [CIC §4(3)(i)(a)].",
+      "supported_claims": 0,
+      "judged_claims": 0,
+      "latency_ms": 8,
+      "cost_inr": null,
+      "error": null
+    },
+    {
+      "qid": "U06",
+      "split": "dev",
+      "answerable": false,
+      "retrieved": [
+        [
+          "KYC",
+          "42(3)(v)"
+        ],
+        [
+          "CB_CREDIT",
+          "30"
+        ],
+        [
+          "KYC",
+          "74(1)(vi)(a)"
+        ],
+        [
+          "CB_CREDIT",
+          "21(1)"
+        ],
+        [
+          "CB_CREDIT",
+          "8(1)"
+        ]
+      ],
+      "hit": null,
+      "max_relevance": 0.699,
+      "refused": true,
+      "answer": "Not covered in the indexed RBI documents. Closest paragraphs: [KYC §42(3)(v)], [CB_CREDIT §30], [KYC §74(1)(vi)(a)].",
+      "supported_claims": 0,
+      "judged_claims": 0,
+      "latency_ms": 4085,
+      "cost_inr": 0.023461,
+      "error": null
+    },
+    {
+      "qid": "U08",
+      "split": "dev",
+      "answerable": false,
+      "retrieved": [
+        [
+          "KYC",
+          "3"
+        ],
+        [
+          "KYC",
+          "5(2)(xiv)(a)"
+        ],
+        [
+          "KYC",
+          "5(1)(v)(b)"
+        ],
+        [
+          "KYC",
+          "73(8)"
+        ],
+        [
+          "CIC",
+          "4(3)(i)(a)"
+        ]
+      ],
+      "hit": null,
+      "max_relevance": 0.6668,
+      "refused": true,
+      "answer": "Not covered in the indexed RBI documents. Closest paragraphs: [KYC §3], [KYC §5(2)(xiv)(a)], [KYC §5(1)(v)(b)].",
+      "supported_claims": 0,
+      "judged_claims": 0,
+      "latency_ms": 8,
+      "cost_inr": null,
+      "error": null
+    },
+    {
+      "qid": "U11",
+      "split": "dev",
+      "answerable": false,
+      "retrieved": [
+        [
+          "CB_CREDIT",
+          "11(1)"
+        ],
+        [
+          "CB_CREDIT",
+          "10(5)"
+        ],
+        [
+          "CIC",
+          "47(iii)"
+        ],
+        [
+          "CIC",
+          "41(4)(b)(v)#2"
+        ],
+        [
+          "KYC",
+          "81(3)"
+        ]
+      ],
+      "hit": null,
+      "max_relevance": 0.6601,
+      "refused": true,
+      "answer": "Not covered in the indexed RBI documents. Closest paragraphs: [CB_CREDIT §11(1)], [CB_CREDIT §10(5)], [CIC §47(iii)].",
+      "supported_claims": 0,
+      "judged_claims": 0,
+      "latency_ms": 7,
+      "cost_inr": null,
+      "error": null
+    }
+  ]
+}

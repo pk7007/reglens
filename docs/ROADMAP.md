@@ -57,9 +57,9 @@ Done when: eval/qa_report.md marks every target met or missed and shows the leak
 Done when: the change report exists and every miss is explained.
 
 ## Phase 7: Product and delivery
-- [x] P7.1 Streamlit UI: ask (citations, version dates) and change report; same functions as the CLI; run once with a sample question.
+- [ ] P7.1 Streamlit UI: ask (citations, version dates) and change report; same functions as the CLI; run once with a sample question.
 - [ ] P7.2 FastAPI /ask and /diff (only if time allows).
-- [x] P7.3 Dockerfile (non-root, pinned base, no data baked in), .dockerignore.
+- [ ] P7.3 Dockerfile (non-root, pinned base, no data baked in), .dockerignore.
 - [x] P7.4 CI: ruff, pytest, pip-audit, migration check on a fresh database.
 - [x] P7.5 docs/DEMO_SCRIPT.md (no GCP billing project known).
 Done when: clean clone builds the image, UI answer shown with citations, CI green.
@@ -83,3 +83,4 @@ Done when: score reported with caps and evidence.
 - P1.4 | 2026-12-03 | 10/10 | 90 tests pass, ruff clean; KYC 569 / CB_CREDIT 111 (Ch. III) / CIC 281 paragraphs; unparsed 0, empty 0, unresolved footnote refs 0 | 15 duplicate ids, all in CIC §41 (source numbering restarts in illustrations; kept as #2); reviewers: 1 crash (security) + 1 high fixed; "(a)"-restart nesting left as reported duplicate by design
 - D1 | 2026-12-03 | 10/10 | 128 tests pass (repository 93% cov), ruff clean; migrations applied twice on data/reglens.db (1 then 0) | schema v1 approved; HMAC-SHA256 question hash (QUESTION_HASH_KEY); reviewers: 0 critical/high, 7 medium fixed
 - D2 | 2026-12-03 | 10/10 | 147 tests pass, ruff clean; migration 2 applied to data/reglens.db; sample query + eval run written and read back via `db show` | audit.py (log_answer/log_failure/audited/record_eval_run), HMAC key generated locally in .env (git-ignored); reviewers: 2 high (error masking, lost answer on DB error) fixed with fail-open; mediums fixed (asked_at, citation id patterns, error-row validator, secret fields derived)
+- P3-P7 | 2026-12-03 | 9/10 (docs gate partial) | 216 tests pass, 91% cov, ruff clean, pip-audit clean with 4 documented chromadb-server ignores; index 966 chunks (KYC 573, CB_CREDIT 112, CIC 281); DEV only (n=30): hit@5 1.00 (vector 1.00, bm25 0.88, rrf 1.00, ensemble 1.00), refusal acc 1.00, faithfulness 0.97, p95 latency 15.8 s (MISSED < 6 s), cost Rs 0.05/query | refusal threshold 0.6865 calibrated on dev (eval/calibration.json); RRF kept as default (ties ensemble, deterministic, tested); reviewers: 3 high (stale vectors, verifier fail-open, calibration margin) fixed; held-out LOCKED pending user approval of eval/qa.jsonl; change classification BLOCKED on user labels + older versions; Docker build and GitHub CI green unverified (no Docker locally, private repo); UI run with a live question pending
