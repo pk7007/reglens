@@ -16,7 +16,50 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
     fetch = sub.add_parser("fetch", help="download RBI documents listed in data/sources.yaml")
     fetch.add_argument("--doc", action="append", dest="docs", help="doc_id (repeatable)")
+    parse = sub.add_parser("parse", help="parse data/raw into data/processed/<doc_id>.jsonl")
+    parse.add_argument("--doc", action="append", dest="docs", help="doc_id (repeatable)")
     return parser
+
+
+def _cmd_parse(args: argparse.Namespace, settings: Settings) -> int:
+    from reglens.parse import parse_document
+    from reglens.sources import load_sources
+
+    docs = load_sources(settings.sources_file)
+    if args.docs:
+        unknown = set(args.docs) - {d.doc_id for d in docs}
+        if unknown:
+            raise RegLensError(f"unknown doc_id(s): {sorted(unknown)}")
+        docs = [d for d in docs if d.doc_id in set(args.docs)]
+    failed = 0
+    for doc in docs:
+        try:
+            r = parse_document(doc, settings.raw_data_dir, settings.processed_data_dir).report
+        except RegLensError as exc:
+            logger.error("%s", exc)
+            failed += 1
+            continue
+        logger.info(
+            "%s: paragraphs=%d numbered=%d unnumbered=%d merged=%d headings=%d footnotes=%d "
+            "out_of_scope=%d front_matter=%d toc=%d empty=%d unparsed=%d duplicates=%s "
+            "unresolved_refs=%d unreferenced_footnotes=%d",
+            r.doc_id,
+            r.paragraphs,
+            r.numbered,
+            r.unnumbered,
+            r.merged,
+            r.headings,
+            r.footnotes,
+            r.out_of_scope,
+            r.front_matter,
+            r.toc_skipped,
+            r.empty,
+            r.unparsed,
+            r.duplicate_ids or "none",
+            len(r.unresolved_footnote_refs),
+            len(r.unreferenced_footnotes),
+        )
+    return 1 if failed else 0
 
 
 def _cmd_fetch(args: argparse.Namespace, settings: Settings) -> int:
@@ -44,6 +87,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "fetch":
             return _cmd_fetch(args, settings)
+        if args.command == "parse":
+            return _cmd_parse(args, settings)
     except RegLensError as exc:
         logger.error("%s", exc)
         return 2

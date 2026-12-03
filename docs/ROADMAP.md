@@ -13,7 +13,7 @@ Done when: ruff and pytest pass on the skeleton; git status clean apart from int
 - [x] P1.1 Find current in-force versions of the 3 RBI documents; record issue and amendment dates. AC: URLs shown to the user and confirmed before fetching. If rbi.org.in blocks automated access, stop and ask for a manual download into data/raw_manual/.
 - [x] P1.2 data/sources.yaml: doc_id, title, url, format, issue_date, last_amended, sha256. AC: pydantic-validated by sources.py; unit tests.
 - [x] P1.3 Polite fetch (delay, user-agent, timeouts, retries with backoff) into data/raw/. AC: tests with mocked HTTP for 200, 429, 5xx and timeout; sha256 recorded.
-- [ ] P1.4 Structure-aware parser: paragraphs with numbering hierarchy, heading_path, footnotes, amendment_refs, source_url, version_date; unparsed items logged; output data/processed/<doc_id>.jsonl. AC: fixture tests for numbering, heading path, amendment refs; no network.
+- [x] P1.4 Structure-aware parser: paragraphs with numbering hierarchy, heading_path, footnotes, amendment_refs, source_url, version_date; unparsed items logged; output data/processed/<doc_id>.jsonl. AC: fixture tests for numbering, heading path, amendment refs; no network.
 Done when: parse report shows paragraph counts per document and zero silent drops; tests pass; user has reviewed 3 sample records per document.
 
 ## Phase 2: Index and cited answers
@@ -75,3 +75,4 @@ Done when: final score shown with evidence and caps applied.
 - P1.1 | 2026-12-03 | n/a (research) | URLs confirmed by user | KYC (id=13141), CB_CREDIT Ch. III digital lending (id=13156), CIC (id=12926); all 2025 consolidated directions; rbi.org.in served pages to automated fetch
 - P1.2 | 2026-12-03 | 10/10 | 34 tests pass, ruff clean | SourceDoc/SourcesFile pydantic models; https-only RBI host allowlist (no userinfo/ports); atomic sha256 update; reviewer: 0 critical/high
 - P1.3 | 2026-12-03 | 10/10 | 58 tests pass (cov 95%), ruff clean; real fetch: KYC 461 KB, CB_CREDIT 829 KB, CIC 265 KB, all HTML, 0 failures | per-hop RBI allowlist, size cap, Retry-After honoured; reviewers: 1 high (batch abort on OSError) fixed
+- P1.4 | 2026-12-03 | 10/10 | 90 tests pass, ruff clean; KYC 569 / CB_CREDIT 111 (Ch. III) / CIC 281 paragraphs; unparsed 0, empty 0, unresolved footnote refs 0 | 15 duplicate ids, all in CIC §41 (source numbering restarts in illustrations; kept as #2); reviewers: 1 crash (security) + 1 high fixed; "(a)"-restart nesting left as reported duplicate by design

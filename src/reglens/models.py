@@ -42,7 +42,7 @@ class SourceDoc(BaseModel):
     format: Literal["html", "pdf"]
     issue_date: date
     last_amended: date
-    scope_chapter: str | None = Field(default=None, pattern=r"^[IVXLC]+$")
+    scope_chapter: str | None = Field(default=None, pattern=r"^[IVXL]+A?$")
     sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
 
     @field_validator("url", "pdf_url")
@@ -73,3 +73,36 @@ class SourcesFile(BaseModel):
         if dupes:
             raise ValueError(f"duplicate doc_id: {dupes}")
         return self
+
+
+AmendmentAction = Literal["inserted", "substituted", "deleted", "amended", "renumbered", "other"]
+
+
+class AmendmentRef(BaseModel):
+    """An amendment footnote attached to a paragraph."""
+
+    model_config = ConfigDict(frozen=True)
+
+    footnote_id: str
+    action: AmendmentAction
+    effective_date: date | None = None
+    instrument: str | None = None
+    instrument_date: date | None = None
+    text: str
+
+
+class Paragraph(BaseModel):
+    """One citable paragraph of an RBI document: the unit cited as [DOC_ID §para_id]."""
+
+    model_config = ConfigDict(frozen=True)
+
+    doc_id: str
+    para_id: str
+    seq: int = Field(ge=0)
+    chapter: str | None = None
+    heading_path: list[str]
+    text: str = Field(min_length=1)
+    footnotes: list[str] = Field(default_factory=list)
+    amendment_refs: list[AmendmentRef] = Field(default_factory=list)
+    source_url: str
+    version_date: date

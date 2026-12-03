@@ -52,6 +52,23 @@ Invalid values fail at startup with a validation error. Never read `os.environ` 
 `https` URLs on `rbi.org.in`, `www.rbi.org.in` and `rbidocs.rbi.org.in` are allowed, checked on
 every redirect hop. Exit codes: 0 all fetched, 1 some failed, 2 configuration error.
 
+## Parsing
+
+`python -m reglens.cli parse [--doc KYC]` turns `data/raw/<doc_id>.html` (or `.pdf`) into
+`data/processed/<doc_id>.jsonl`, one citable paragraph per line, plus `<doc_id>.report.json`.
+
+- `para_id` follows RBI numbering, for example `5(1)(iv)(a)`. Unnumbered text after a heading
+  gets `CH<chapter>-<n>` (`INTRO-<n>` in the introduction). Unnumbered text inside a paragraph,
+  such as an Explanation or a proviso, is merged into that paragraph.
+- When RBI repeats a number, the second occurrence gets a `#2` suffix and is listed under
+  `duplicate_ids` in the report.
+- Amendment footnotes become `amendment_refs`: action, effective date, amending instrument and
+  its date.
+- `scope_chapter` in `sources.yaml` limits a document to one chapter (CB_CREDIT: Chapter III,
+  Digital Lending).
+- The report counts every block (headings, numbered, merged, footnotes, table of contents,
+  out of scope, empty, unparsed), so nothing is dropped silently.
+
 ## Common commands
 
 ```powershell

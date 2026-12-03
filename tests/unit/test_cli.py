@@ -42,3 +42,34 @@ def test_fetch_error_exit_two(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr("reglens.fetch.fetch_all", boom)
     assert cli.main(["fetch", "--doc", "X"]) == 2
+
+
+def _sources(tmp_path, scope: str = "") -> Settings:
+    from pathlib import Path
+
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "rbi_sample.html"
+    s = Settings(_env_file=None, data_dir=tmp_path)
+    s.raw_data_dir.mkdir(parents=True)
+    (s.raw_data_dir / "SAMPLE.html").write_bytes(fixture.read_bytes())
+    s.sources_file.write_text(
+        "documents:\n- doc_id: SAMPLE\n  title: Sample\n"
+        "  url: https://rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=1\n"
+        "  format: html\n  issue_date: 2025-11-28\n  last_amended: 2026-07-01\n" + scope,
+        encoding="utf-8",
+    )
+    return s
+
+
+def test_parse_command_writes_jsonl_and_report(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    s = _sources(tmp_path)
+    monkeypatch.setattr(cli, "get_settings", lambda: s)
+    assert cli.main(["parse"]) == 0
+    assert (s.processed_data_dir / "SAMPLE.jsonl").is_file()
+    assert (s.processed_data_dir / "SAMPLE.report.json").is_file()
+
+
+def test_parse_command_failure_and_unknown(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    s = _sources(tmp_path, scope="  scope_chapter: XX\n")
+    monkeypatch.setattr(cli, "get_settings", lambda: s)
+    assert cli.main(["parse", "--doc", "SAMPLE"]) == 1
+    assert cli.main(["parse", "--doc", "NOPE"]) == 2
