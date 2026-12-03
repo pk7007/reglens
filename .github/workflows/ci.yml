@@ -10,7 +10,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,6 +28,32 @@ jobs:
           ruff check --quiet .
           ruff format --check .
       - name: Test
-        run: pytest -q
+        run: pytest -q --cov --cov-fail-under=80
+      - name: Migration check on a fresh database
+        env:
+          DATA_DIR: ${{ runner.temp }}/reglens-data
+        run: |
+          mkdir -p "$DATA_DIR"
+          python -m reglens.cli db migrate
+          python -m reglens.cli db migrate
+          python -m reglens.cli db status
       - name: Audit dependencies
-        run: pip-audit -r requirements.txt
+        # The four ignored IDs affect the ChromaDB server (HTTP API, RBAC provider, remote model
+        # repos). RegLens runs Chroma embedded with no server; see docs/AUDIT.md. Re-check monthly.
+        run: >
+          pip-audit -r requirements.txt
+          --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813
+          --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t reglens:ci .
+      - name: Smoke test (non-root, CLI and UI import)
+        run: |
+          test "$(docker run --rm reglens:ci id -u)" = "10001"
+          docker run --rm reglens:ci python -m reglens.cli --version
+          docker run --rm reglens:ci python -c "import reglens.ui, reglens.service"
