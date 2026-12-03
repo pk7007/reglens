@@ -1,17 +1,88 @@
-"""Central project paths and settings, read from environment / .env."""
+"""Central settings, read from environment variables and .env via pydantic-settings.
 
-import os
+Use ``get_settings()`` everywhere; never read ``os.environ`` directly. Secrets are
+``SecretStr`` so they are masked in str/repr/model_dump output and logs.
+"""
+
+import logging
+from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from dotenv import load_dotenv
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(PROJECT_ROOT / ".env")
 
-DATA_DIR = PROJECT_ROOT / "data"
-RAW_DATA_DIR = DATA_DIR / "raw"
-PROCESSED_DATA_DIR = DATA_DIR / "processed"
-MODELS_DIR = PROJECT_ROOT / "models"
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
-LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
-RANDOM_SEED = int(os.getenv("RANDOM_SEED", "42"))
+
+class Settings(BaseSettings):
+    """Application settings. Each field maps to the upper-case env var of the same name."""
+
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        frozen=True,
+    )
+
+    gemini_api_key: SecretStr | None = None
+    log_level: LogLevel = "INFO"
+    random_seed: int = 42
+    data_dir: Path = Field(default=PROJECT_ROOT / "data")
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper_log_level(cls, value: object) -> object:
+        return value.strip().upper() if isinstance(value, str) else value
+
+    @field_validator("gemini_api_key", mode="before")
+    @classmethod
+    def _blank_key_is_none(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("data_dir", mode="after")
+    @classmethod
+    def _anchor_data_dir(cls, value: Path) -> Path:
+        """Resolve relative paths against the project root, not the working directory."""
+        return value if value.is_absolute() else PROJECT_ROOT / value
+
+    @property
+    def raw_data_dir(self) -> Path:
+        return self.data_dir / "raw"
+
+    @property
+    def processed_data_dir(self) -> Path:
+        return self.data_dir / "processed"
+
+    @property
+    def models_dir(self) -> Path:
+        return PROJECT_ROOT / "models"
+
+    def require_gemini_key(self) -> str:
+        """Return the raw Gemini API key, or raise if it is not configured.
+
+        Pass the result straight to the SDK client; never log or format it.
+        """
+        if self.gemini_api_key is None:
+            raise RuntimeError("GEMINI_API_KEY is not set; add it to .env (see .env.example).")
+        return self.gemini_api_key.get_secret_value()
+
+    def log_summary(self) -> None:
+        """Log non-secret settings; secrets are reported only as set/unset."""
+        logger.info(
+            "settings loaded: log_level=%s random_seed=%s data_dir=%s gemini_api_key=%s",
+            self.log_level,
+            self.random_seed,
+            self.data_dir,
+            "set" if self.gemini_api_key else "unset",
+        )
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return the process-wide settings (cached; call ``cache_clear()`` in tests)."""
+    return Settings()

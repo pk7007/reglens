@@ -3,7 +3,7 @@ Phases run in order; no fixed dates. Move to the next task as soon as the curren
 Tags: [MUST] / [SHOULD] mark production-hardening items.
 
 ## Phase 1: Foundation
-- [ ] P1.1 [MUST] Config and secrets: pydantic-settings replaces ad-hoc config; .env.example lists every key. AC: `pytest -q tests/test_config.py` passes, including a test that GEMINI_API_KEY never appears in captured log output.
+- [x] P1.1 [MUST] Config and secrets: pydantic-settings replaces ad-hoc config; .env.example lists every key. AC: `pytest -q tests/test_config.py` passes, including a test that GEMINI_API_KEY never appears in captured log output.
 - [ ] P1.2 [MUST] Structured JSON logging setup used by all modules. AC: `pytest -q -k logging` passes; a sample log line is valid JSON with level, module and message.
 - [ ] P1.3 [MUST] Resilience helper: retries with exponential backoff and timeouts (tenacity) for Gemini and HTTP calls; graceful "service unavailable" error. AC: `pytest -q -k resilience` passes with mocked timeouts, 429s and 5xx errors.
 - [ ] P1.4 [MUST] CI: GitHub Actions workflow running ruff, pytest and pip-audit on push; pinned requirements. AC: `gh run list --limit 1` shows the latest run on main as success.
@@ -43,3 +43,4 @@ Tags: [MUST] / [SHOULD] mark production-hardening items.
 
 ## Progress Log
 (task id | date | gate score | key metrics | notes)
+- P1.1 | 2026-12-03 | 10/10 | 16 tests pass (14 config), ruff clean | pydantic-settings Settings + get_settings(); SecretStr key masked in logs/repr/dump/ValidationError; app.py migrated

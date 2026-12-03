@@ -1,5 +1,7 @@
-numpy
-pandas
-scikit-learn
-matplotlib
-python-dotenv
+numpy==2.5.5
+pandas==3.1.2
+scikit-learn==1.9.1
+matplotlib==3.11.2
+python-dotenv==1.2.4
+pydantic==2.14.4
+pydantic-settings==2.16.3
