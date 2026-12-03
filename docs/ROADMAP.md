@@ -16,68 +16,62 @@ Done when: ruff and pytest pass on the skeleton; git status clean apart from int
 - [x] P1.4 Structure-aware parser: paragraphs with numbering hierarchy, heading_path, footnotes, amendment_refs, source_url, version_date; unparsed items logged; output data/processed/<doc_id>.jsonl. AC: fixture tests for numbering, heading path, amendment refs; no network.
 Done when: parse report shows paragraph counts per document and zero silent drops; tests pass; user has reviewed 3 sample records per document.
 
-## Track D/L: LangChain and SQLite (ADR-002; inserted 2026-12-03, runs before Phase 2)
-- [x] D0 ADR-002 written; LangChain packages verified, approved, installed and pinned.
-- [x] D1 SQLite schema (schema.sql, numbered migrations, schema_version) and db/repository.py. AC: migrations idempotent; tests for inserts, reads, FK enforcement, rollback; user reviewed schema.
-- [x] D2 Log every ask() (queries + query_citations, one transaction, question hash) and eval runs. AC: one row per query; failed generation logs an error row only.
-- [ ] L1 LangChain embeddings (langchain-google-genai) + Chroma (langchain-chroma) with separate content-hash cache. AC: fake-embedding tests; chunk counts and top-5 for 3 demo queries shown.
-- [ ] L2 BM25Retriever + EnsembleRetriever vs custom RRF. AC: comparison on 3 demo queries; chosen retriever in config.
-- [ ] L3 LangChain answer chain; refusal threshold/text and citation validation in our code; usage_metadata tokens and cost. AC: fake-LLM tests; 5 demo questions logged in data/reglens.db.
-- [ ] D3 Parity (option b): LangChain ensemble vs custom RRF on the same Documents, and vs PROJECT_BRIEF targets; eval/parity_report.md; both saved as eval_runs.
-- [ ] D4 Cleanup, docs (README, ARCHITECTURE, RUNBOOK, CLAUDE.md), CI migration check, ruff/pytest/pip-audit; step commits.
-Done when: parity report committed and RUNBOOK explains the database.
+## Phase 2: Storage (was Track D: D0-D2)
+- [x] P2.1 ADR-002 (SQLite relational, ChromaDB vectors, JSONL paragraphs, PostgreSQL production path).
+- [x] P2.2 schema.sql numbered migrations + schema_version; 7 tables; repository.py the only SQL module; parameterised; FK on, WAL, rollback. AC: migrations idempotent; FK violation rejected; failed write rolls back.
+- [x] P2.3 Audit log (D2): one queries row + citations per ask in one transaction; error row on failure; eval_runs with config hash.
+- [x] P2.4 Light audit (ruff, pytest, bare excepts, SQL outside repository, secrets in tracked files, real API calls in tests). Findings below.
+Done when: migrations idempotent and tests pass; light audit has no open Critical/High.
 
-## Phase 2: Index and cited answers
-- [ ] P2.1 Paragraph-preserving chunks with heading prefix, never merged across sections. AC: unit tests for chunk rules.
-- [ ] P2.2 Gemini embeddings (model in config), cached by content hash, batched, with retries. AC: mocked tests prove cache hits skip the API.
-- [ ] P2.3 ChromaDB vector index (data/index) + BM25 + Reciprocal Rank Fusion; top_k and weights in config. AC: fusion unit tests; vector vs BM25 vs hybrid compared on 3 queries.
-- [ ] P2.4 generate.py: answers only from retrieved chunks with [DOC_ID §para_id]; refusal below threshold with closest paragraphs; disclaimer and version date; invalid citations dropped. AC: mocked tests for citation validation and refusal.
-- [ ] P2.5 CLI fetch | parse | index | ask; logs latency, tokens in/out, cost in Rs. AC: 5 demo questions (1 refusal) shown.
-- [ ] P2.6 Smoke set eval/smoke.jsonl: 15 questions (12 answerable, 3 not covered), shown to the user BEFORE running. AC: eval/smoke_report.md.
-Done when: retrieval modes compared on 3 queries; 5 demo questions shown; tests pass.
+## Phase 3: Chunking, indexing and hybrid retrieval (was L1-L2)
+- [x] P3.1 docs/ADR-001-langchain.md: what LangChain replaces and what stays custom.
+- [x] P3.2 LangChain APIs verified (Context7/vendor docs); pins shown (installed and approved in D0).
+- [x] P3.3 chunk.py: paragraph kept whole where possible; long paragraphs split at sub-clauses; never merged across sections; heading-path prefix; Chunk(chunk_id, doc_id, para_id, heading_path, text, content_hash). AC: fixture spanning two sections.
+- [x] P3.4 Embeddings (langchain-google-genai, model in config) behind a content-hash cache in data/cache. AC: fake-embedding test proves cache hits skip the API.
+- [x] P3.5 Chroma (data/index) + BM25 over the same Documents (metadata doc_id, para_id, heading_path, source_url, version_date).
+- [x] P3.6 rrf() as a tested function; vector vs keyword vs RRF vs LangChain EnsembleRetriever on 3 queries; choice in config with justification.
+Done when: chunk counts, sample chunks and the retrieval comparison are reported; tests pass.
 
-## Phase 3: Evaluation (user review)
-- [ ] P3.1 eval/qa.jsonl: 50 answerable (doc_id, para_id, reference answer) + 10+ not covered; dev ~40% / held-out ~60%. AC: user approves questions and expected paragraphs.
-- [ ] P3.2 verify.py: claim splitting, strict LLM judge against cited text, unsupported claims removed or flagged. AC: faithfulness rate reported; mocked tests.
-- [ ] P3.3 Tuning on dev only (chunk size, top_k, fusion weights, optional rerank); keep a change only if it measurably helps; log cost.
-- [ ] P3.4 Leakage check: code enforcing the split shown; final numbers from held-out only.
-- [ ] P3.5 eval/qa_report.md: every metric vs target, 5 worst failures diagnosed.
-Done when: held-out report exists, every target reported met or missed, leakage check shown.
+## Phase 4: Cited answers, verification and refusal (was L3)
+- [x] P4.1 Answer chain (LangChain): numbered context blocks, [DOC_ID §para_id] citations, refusal otherwise; timeout, retries/backoff, max_output_tokens from config; tokens/cost from usage_metadata.
+- [x] P4.2 Refusal threshold in config, calibrated on the DEV split only; threshold, curve and dev split hash saved. Refusal text + closest paragraphs.
+- [x] P4.3 Citation validation: cited ids must be in the retrieved set; invalid ones dropped and logged.
+- [x] P4.4 verify.py: separate prompt; claim split; each claim checked against its cited text; unsupported claims removed or flagged; faithfulness rate.
+- [x] P4.5 Every query logged via audit.audited(). Fake-LLM tests: grounded, refusal, invalid citation dropped, unsupported claim removed.
+- [x] P4.6 CLI: fetch | parse | index | ask | verify.
+- [ ] P4.7 Light audit.
+Done when: 5 demo questions (1 refusal) run and logged; threshold calibration reported.
 
-## Phase 4: Change detection (user labels)
-- [ ] P4.1 Collect 15-20 amendment pairs; eval/changes.jsonl from the user's template. AC: gold labels come from the user, never generated.
-- [ ] P4.2 Version store: multiple versions per doc with version_date; "as of" query. AC: unit tests.
-- [ ] P4.3 Deterministic alignment in code (IDs first, then text similarity; renumbering). AC: unit tests.
-- [ ] P4.4 LLM classification per aligned pair: added, removed, modified, tightened, relaxed, renumbered, with evidence_old/evidence_new; CLI `diff`. AC: mocked tests.
-- [ ] P4.5 eval/changes_report.md: precision and recall vs labels. AC: every miss explained.
-Done when: change report shows precision and recall vs targets with misses explained.
+## Phase 5: Evaluation (BLOCKED FOR USER INPUT: question approval)
+- [ ] P5.1 eval/qa.jsonl: 60+ questions (50 answerable with doc_id, para_id, reference answer; 10+ not covered); dev ~40% / held-out ~60%. AC: user approves before held-out runs.
+- [x] P5.2 Runner, metrics, leakage check, report template; tested on dev; eval_runs rows with config hash.
+- [ ] P5.3 Held-out run (after approval only) -> eval/qa_report.md: each target met/missed, 5 worst failures diagnosed, leakage check.
+- [ ] P5.4 Parity (option b): custom RRF vs LangChain ensemble on the same Documents; eval/parity_report.md.
+Done when: eval/qa_report.md marks every target met or missed and shows the leakage check.
 
-## Phase 5: Product
-- [ ] P5.1 Streamlit UI: ask (citations, version dates) and change report; calls the same functions as the CLI.
-- [ ] P5.2 FastAPI /ask and /diff (only if Phase 4 is done): pydantic schemas, input validation, clear errors. AC: API tests per error.
-- [ ] P5.3 Dockerfile (non-root, pinned base, no data baked in) + .dockerignore. AC: clean clone builds; UI answers a sample question.
-- [ ] P5.4 CI ci.yml: ruff, pytest, pip-audit on push and PR. AC: latest run green.
-Done when: clean clone builds the image, UI answers a sample question, CI green.
+## Phase 6: Change detection (BLOCKED FOR USER INPUT: user labels eval/changes.jsonl)
+- [x] P6.1 Version store: several versions per document, queryable as of a date.
+- [x] P6.2 align.py: deterministic alignment (ids first, then text similarity); tests for renumbering, deletion, split.
+- [ ] P6.3 Classification with pydantic-validated output; invalid output -> "unclassified". (After labels exist.)
+- [ ] P6.4 CLI diff; eval/changes_report.md with precision/recall and every miss explained.
+Done when: the change report exists and every miss is explained.
 
-## Phase 6: Production hardening
-- [x] P6.1 Secrets: pydantic-settings; .env.example with no values; test that secrets never appear in logs. (done early as old P1.1)
-- [ ] P6.2 Input limits: question length, upload size, file type. AC: one test per limit.
-- [ ] P6.3 Resilience: retries with backoff and timeouts on every network/API call; "service unavailable" on Gemini outage or 429. AC: mocked failure tests.
-- [ ] P6.4 No bare except; errors in errors.py with clear messages. AC: grep shows none.
-- [ ] P6.5 Structured JSON logs: latency, tokens, cost, model version, cited sources; no document dumps. AC: sample log line is valid JSON.
-- [ ] P6.6 Coverage >= 80% on core modules. AC: `pytest -q --cov --cov-fail-under=80` passes; number reported.
-- [ ] P6.7 Reproducibility: pinned versions, index hashes, eval reports stamped with model and config version.
-- [ ] P6.8 docs/RUNBOOK.md: rebuild index, rotate key, read logs, roll back, eval regression. AC: each step run once.
-- [ ] P6.9 pip-audit: every finding resolved or documented.
-Done when: the Phase 7 audit shows no Critical or High findings.
+## Phase 7: Product and delivery
+- [x] P7.1 Streamlit UI: ask (citations, version dates) and change report; same functions as the CLI; run once with a sample question.
+- [ ] P7.2 FastAPI /ask and /diff (only if time allows).
+- [x] P7.3 Dockerfile (non-root, pinned base, no data baked in), .dockerignore.
+- [x] P7.4 CI: ruff, pytest, pip-audit, migration check on a fresh database.
+- [x] P7.5 docs/DEMO_SCRIPT.md (no GCP billing project known).
+Done when: clean clone builds the image, UI answer shown with citations, CI green.
 
-## Phase 7: Audit, fix and delivery
-- [ ] P7.1 Full audit (ruff, pytest+cov, git-history secret scan with filenames only, pip-audit, bare excepts, unpinned deps, real API calls in tests, eval/exec/pickle, README/RUNBOOK claims vs code); docs/AUDIT.md scorecard, top 10 findings, verdict.
-- [ ] P7.2 Fix every Critical/High; re-audit; max 3 loops, then list what remains.
-- [ ] P7.3 Final Quality Gate with evidence and caps applied.
-- [ ] P7.4 Deployment: Cloud Run (max-instances cap, Secret Manager) only if a GCP project with billing exists; otherwise docs/DEMO_SCRIPT.md local demo.
-- [ ] P7.5 docs/FINAL_REPORT.md: problem, architecture, metrics vs targets (incl. misses), limitations, legal disclaimer, next steps.
-Done when: final score shown with evidence and caps applied.
+## Phase 8: Audit and final report
+- [ ] P8.1 Full audit -> docs/AUDIT.md (scorecard, top 10 findings, verdict); fix Critical/High; max 3 loops.
+- [ ] P8.2 docs/FINAL_REPORT.md: problem, architecture, metrics vs targets (incl. misses), limitations, disclaimer, next steps.
+Done when: score reported with caps and evidence.
+
+## Pending user input
+- Approve eval questions (Phase 5) before any held-out run.
+- Label 15-20 amendment pairs in eval/changes.jsonl (Phase 6); older document versions must be sourced first.
 
 ## Progress Log
 (task id | date | gate score | key metrics | notes)

@@ -45,6 +45,16 @@ variables, then `.env`. Every key is listed in `.env.example`:
 | `DB_FILE` | `reglens.db` | SQLite audit store under `DATA_DIR` (ADR-002) |
 | `STORE_QUESTION_TEXT` | `false` | Store raw question text; otherwise only the keyed hash |
 | `QUESTION_HASH_KEY` | unset | Secret (>= 32 chars) for the HMAC-SHA256 question hash; required to log queries |
+| `CHUNK_MAX_CHARS` | `1500` | Longer paragraphs split at sub-clauses, then sentences; never merged |
+| `RETRIEVAL_MODE` | `rrf` | `rrf` (ours), `ensemble` (LangChain), `vector`, `bm25` |
+| `TOP_K` / `CANDIDATE_K` / `RRF_K` | `5` / `20` / `60` | Paragraphs kept / candidates per retriever / RRF constant |
+| `EMBEDDING_MODEL` / `EMBEDDING_DIM` | `gemini-embedding-2` / `768` | Verified in the Gemini docs (ADR-001) |
+| `EMBED_REQUESTS_PER_MINUTE` | `90` | Client-side throttle (free tier allows 100/min) |
+| `CHAT_MODEL` / `VERIFY_MODEL` | `gemini-3.5-flash-lite` | Answer and claim-verification models |
+| `LLM_TIMEOUT_S` / `LLM_MAX_RETRIES` / `CHAT_REQUESTS_PER_MINUTE` | `60` / `5` / `10` | Timeout, retries with backoff, rate limit |
+| `MAX_OUTPUT_TOKENS` / `VERIFY_MAX_OUTPUT_TOKENS` | `800` / `600` | Output caps |
+| `PRICE_IN_USD_PER_M` / `PRICE_OUT_USD_PER_M` / `USD_TO_INR` | `0.30` / `2.50` / `88` | Paid-tier prices for cost logging |
+| `REFUSAL_THRESHOLD` | calibrated | Refuse below this vector relevance; calibrated on dev only (`eval/calibration.json`) |
 
 Invalid values fail at startup with a validation error. Never read `os.environ` directly.
 
@@ -83,6 +93,40 @@ transaction, together with one structured `query_logged` log line; a failed gene
 its text is stored only when `STORE_QUESTION_TEXT=true`. Each row carries a `config_hash` of all
 non-secret settings.
 Schema: `src/reglens/db/schema.sql`; all SQL lives in `src/reglens/db/repository.py`.
+
+## Index, ask, verify
+
+```powershell
+python -m reglens.cli index                       # chunk + embed (cached) + Chroma/BM25
+python -m reglens.cli search "high risk KYC updation" --mode rrf
+python -m reglens.cli ask "How often must high-risk customers' KYC be updated?"
+python -m reglens.cli verify "..."                # also prints each claim's verdict
+streamlit run src/reglens/ui.py                   # UI: ask + change report
+```
+
+Every answer cites `[DOC_ID §para_id]` or says "Not covered in the indexed RBI documents." (with the
+closest paragraphs), shows the version date and "Informational only, verify against the official RBI
+text", and is logged to SQLite. Unsupported claims are removed by a separate verifier prompt.
+
+## Evaluation
+
+`eval/qa.jsonl` holds 72 questions (60 answerable, 12 not covered), split dev / held-out.
+`reglens eval --stage retrieval` compares retrieval modes; `--stage calibrate` sets the refusal threshold
+from dev only; `--stage full` runs answers + verification. The held-out split is locked until the
+questions are approved (`--approved-heldout`). Reports: `eval/*.md`.
+
+## Versions and change report
+
+`reglens db load` registers parsed documents as versions; `reglens diff --doc KYC --old 2024-01-01
+--new 2025-12-31` aligns the versions in force on two dates (deterministic; change-type classification
+waits for labelled pairs in `eval/changes.jsonl`).
+
+## Docker
+
+`docker build -t reglens .` then
+`docker run -p 127.0.0.1:8501:8501 -v ${PWD}/data:/app/data --env-file .env reglens`
+(non-root, pinned base image, no data or secrets in the image). The UI has no login: keep it on
+localhost or behind an authenticating proxy; each session is capped at 30 questions.
 
 ## Common commands
 

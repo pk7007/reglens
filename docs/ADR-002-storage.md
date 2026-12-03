@@ -120,3 +120,6 @@ For a single-user MVP with a few thousand paragraphs, a server database adds ope
 - `audit.audited()` fails open on storage errors: the answer (or the original generation error) still reaches the caller, the failure is logged at ERROR, and `query_id` is `None`. Missing `QUESTION_HASH_KEY` fails closed before any tokens are spent.
 - Rotating `QUESTION_HASH_KEY` changes every digest: old and new rows can no longer be matched by question. Record the rotation date (see RUNBOOK).
 - `config_hash` covers every non-`SecretStr` setting; secret fields are derived from annotations.
+- `data/cache/embeddings/queries` holds vectors of asked questions (cache for eval and repeat queries).
+  Like `data/reglens.db`, treat `data/cache/` as confidential: git-ignored, excluded from the image,
+  and not shared in backups.
