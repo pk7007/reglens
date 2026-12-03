@@ -14,6 +14,6 @@ or recreate it from `.env.example`, then run fetch, parse, db migrate, db load, 
 1. APPROVED by user 2026-12-03 (eval/qa.jsonl as committed). Run once:
    `python -m reglens.cli eval --stage full --split heldout --approved-heldout` -> eval/qa_report.md (P5.1, P5.3). Never tune after.
 2. You: older RBI versions + 15-20 labels in `eval/changes.jsonl` (eval/CHANGES_LABELLING.md) -> build P6.3/P6.4.
-3. You: check GitHub Actions (CI + Docker job) -> tick P7.3.
+3. DONE: GitHub Actions run 47093727666 (73a69e6): test + docker jobs green; P7.3 ticked.
 4. Latency fix (try on dev only; revert if any dev metric drops).
 5. Optional P7.2 FastAPI; low items in docs/AUDIT.md.
