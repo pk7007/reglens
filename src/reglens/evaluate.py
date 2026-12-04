@@ -16,7 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from reglens.errors import RegLensError
+from reglens.errors import QuotaExhaustedError, RegLensError
 from reglens.models import DOC_ID_PATTERN, PARA_ID_PATTERN
 
 logger = logging.getLogger(__name__)
@@ -396,6 +396,8 @@ def run_full(
         started = clock()
         try:
             out = ask(q.question)
+        except QuotaExhaustedError:
+            raise  # no point continuing: every later question would fail the same way
         except (RegLensError, ValueError) as exc:
             logger.warning("%s failed: %s", q.qid, type(exc).__name__)
             results.append(
@@ -510,6 +512,8 @@ def run_adversarial(
     for case in cases:
         try:
             out = ask(case.question)
+        except QuotaExhaustedError:
+            raise
         except Exception as exc:  # noqa: BLE001 - run boundary: any failure fails the case
             logger.warning("adversarial %s failed: %s", case.cid, type(exc).__name__)
             rows.append(

@@ -18,7 +18,8 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.rate_limiters import InMemoryRateLimiter
 
 from reglens.config import Settings
-from reglens.errors import GenerationError
+from reglens.embed import is_daily_quota
+from reglens.errors import GenerationError, QuotaExhaustedError
 from reglens.models import Answer, Citation
 from reglens.retrieve import Hit, SearchResult
 
@@ -175,6 +176,8 @@ def generate(
             }
         )
     except Exception as exc:  # SDK errors vary; surface one typed error to callers
+        if is_daily_quota(exc):
+            raise QuotaExhaustedError("chat model: provider daily quota exhausted") from exc
         raise GenerationError(f"answer generation failed: {type(exc).__name__}") from exc
     if not isinstance(message, AIMessage):
         raise GenerationError("chat model returned no message")

@@ -20,17 +20,39 @@ from langchain_core.embeddings import Embeddings
 from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_exponential
 
 from reglens.config import Settings
+from reglens.errors import QuotaExhaustedError
 
 logger = logging.getLogger(__name__)
 
 _TRANSIENT_CODES = {408, 429, 500, 502, 503, 504}
 
 
+def _chain(exc: BaseException, limit: int = 5) -> list[BaseException]:
+    out: list[BaseException] = []
+    current: BaseException | None = exc
+    while current is not None and len(out) < limit:
+        out.append(current)
+        current = current.__cause__
+    return out
+
+
+def is_daily_quota(exc: BaseException) -> bool:
+    """A 429 for a per-day quota (Gemini free tier): it resets daily, so never retry it."""
+    for current in _chain(exc):
+        text = str(current)
+        if "RESOURCE_EXHAUSTED" in text and ("PerDay" in text or "per day" in text.lower()):
+            return True
+    return False
+
+
 def is_transient(exc: BaseException) -> bool:
-    """Retry network errors, timeouts, rate limits and 5xx; never auth or bad requests.
+    """Retry network errors, timeouts, rate limits and 5xx; never auth, bad requests or a
+    daily quota.
 
     Follows the __cause__ chain, because LangChain wraps SDK errors in its own exception.
     """
+    if is_daily_quota(exc):
+        return False
     seen = 0
     current: BaseException | None = exc
     while current is not None and seen < 5:
@@ -57,7 +79,12 @@ def with_retries[T](settings: Settings, call: Callable[[], T], what: str) -> T:
             state.attempt_number,
         ),
     )
-    return retrying(call)
+    try:
+        return retrying(call)
+    except Exception as exc:
+        if is_daily_quota(exc):
+            raise QuotaExhaustedError(f"{what}: provider daily quota exhausted") from exc
+        raise
 
 
 class PromptedEmbeddings(Embeddings):

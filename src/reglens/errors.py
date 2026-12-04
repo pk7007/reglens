@@ -31,3 +31,7 @@ class IndexNotReadyError(RegLensError):
 
 class GenerationError(RegLensError):
     """The language model call failed or returned unusable output."""
+
+
+class QuotaExhaustedError(RegLensError):
+    """The model provider's daily quota is used up: retrying before the reset cannot succeed."""
