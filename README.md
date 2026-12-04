@@ -135,8 +135,15 @@ by a model; `reglens eval --stage adversarial --approved-adversarial` runs them 
 ## Versions and change report
 
 `reglens db load` registers parsed documents as versions; `reglens diff --doc KYC --old 2024-01-01
---new 2025-12-31` aligns the versions in force on two dates (deterministic; change-type classification
-waits for labelled pairs in `eval/changes.jsonl`).
+--new 2025-12-31` aligns the versions in force on two dates (deterministic). Add `--classify` for
+rule-based change types (added, removed, modified, tightened, relaxed, renumbered, replaced,
+clarification, formatting, effective-date change), each with its evidence (for example "duration
+1825 -> 3650 days, higher is stricter"), a substantive flag and a confidence that is rule strength,
+not a probability; effective dates come only from amendment footnotes. `--save` stores them once per
+version pair. `reglens changes list --doc KYC`, `changes label --id N --type relaxed --reviewer NAME
+[--note ...]` (human correction; the machine suggestion is kept) and `changes history --id N`.
+Accuracy is unmeasured until pairs are labelled in `eval/changes.jsonl`; then run
+`reglens eval --stage changes`. Not implemented: document-level supersession, LLM classification.
 
 ## Docker
 

@@ -7,7 +7,18 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from reglens.models import DOC_ID_PATTERN, SHA256_PATTERN, AmendmentAction, DocType
 
-ChangeType = Literal["added", "removed", "modified", "tightened", "relaxed", "renumbered"]
+ChangeType = Literal[
+    "added",
+    "removed",
+    "modified",
+    "tightened",
+    "relaxed",
+    "renumbered",
+    "replaced",
+    "clarification",
+    "formatting",
+    "effective_date_change",
+]
 EvalSplit = Literal["dev", "heldout", "all"]
 
 
@@ -104,8 +115,12 @@ class ChangeRecordRow(_Row):
     effective_date: date | None
     evidence_old: str | None
     evidence_new: str | None
-    confidence: float | None = Field(default=None, ge=0, le=1)
-    human_label: str | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)  # rule strength, not calibrated
+    human_label: ChangeType | None = None
+    substantive: bool | None = None
+    method: Literal["rules", "llm", "human"] = "rules"
+    evidence: list[str] = Field(default_factory=list)
+    created_at: datetime | None = None
 
     @model_validator(mode="after")
     def _some_paragraph(self) -> "ChangeRecordRow":
@@ -161,3 +176,12 @@ class ParseReportRow(_Row):
     duplicate_ids: int = Field(ge=0)
     unresolved_refs: int = Field(ge=0)
     report: dict[str, Any]
+
+
+class LabelHistoryRow(_Row):
+    change_id: int
+    labelled_at: datetime
+    previous_label: ChangeType | None
+    new_label: ChangeType
+    reviewer: str = Field(min_length=1, max_length=80)
+    note: str | None = Field(default=None, max_length=1000)

@@ -23,10 +23,12 @@ from pathlib import Path
 from reglens.db.records import (
     AmendmentRow,
     ChangeRecordRow,
+    ChangeType,
     CitationRow,
     DocumentRow,
     EvalRunRow,
     FetchLogRow,
+    LabelHistoryRow,
     ParagraphRow,
     ParseReportRow,
     QueryRow,
@@ -234,6 +236,7 @@ _COUNT_SQL = {
     "paragraph_amendments": "SELECT COUNT(*) FROM paragraph_amendments",
     "fetch_log": "SELECT COUNT(*) FROM fetch_log",
     "parse_reports": "SELECT COUNT(*) FROM parse_reports",
+    "change_label_history": "SELECT COUNT(*) FROM change_label_history",
 }
 
 
@@ -806,53 +809,142 @@ def _eval_row(r: sqlite3.Row) -> EvalRunRow:
 
 _INSERT_CHANGE = """
 INSERT INTO change_records (doc_id, from_version_id, to_version_id, old_para_id, new_para_id,
-    change_type, summary, effective_date, evidence_old, evidence_new, confidence, human_label)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    change_type, summary, effective_date, evidence_old, evidence_new, confidence, human_label,
+    substantive, method, evidence_json, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 _LIST_CHANGES = "SELECT * FROM change_records WHERE doc_id = ? ORDER BY change_id"
+_LIST_PAIR_CHANGES = """
+SELECT * FROM change_records WHERE doc_id = ? AND from_version_id = ? AND to_version_id = ?
+ORDER BY change_id
+"""
+_GET_LABEL = "SELECT human_label FROM change_records WHERE change_id = ?"
+_SET_LABEL = "UPDATE change_records SET human_label = ? WHERE change_id = ?"
+_INSERT_HISTORY = """
+INSERT INTO change_label_history (change_id, labelled_at, previous_label, new_label, reviewer, note)
+VALUES (?, ?, ?, ?, ?, ?)
+"""
+_LIST_HISTORY = "SELECT * FROM change_label_history WHERE change_id = ? ORDER BY history_id"
+
+
+def _change_params(row: ChangeRecordRow) -> tuple[object, ...]:
+    return (
+        row.doc_id,
+        row.from_version_id,
+        row.to_version_id,
+        row.old_para_id,
+        row.new_para_id,
+        row.change_type,
+        row.summary,
+        row.effective_date.isoformat() if row.effective_date else None,
+        row.evidence_old,
+        row.evidence_new,
+        row.confidence,
+        row.human_label,
+        None if row.substantive is None else int(row.substantive),
+        row.method,
+        json.dumps(row.evidence, ensure_ascii=False),
+        _iso_utc(row.created_at) if row.created_at else _utc_now(),
+    )
 
 
 def insert_change_record(conn: sqlite3.Connection, row: ChangeRecordRow) -> int:
     with transaction(conn):
-        cur = conn.execute(
-            _INSERT_CHANGE,
-            (
-                row.doc_id,
-                row.from_version_id,
-                row.to_version_id,
-                row.old_para_id,
-                row.new_para_id,
-                row.change_type,
-                row.summary,
-                row.effective_date.isoformat() if row.effective_date else None,
-                row.evidence_old,
-                row.evidence_new,
-                row.confidence,
-                row.human_label,
-            ),
-        )
+        cur = conn.execute(_INSERT_CHANGE, _change_params(row))
     return _rowid(cur)
 
 
-def list_change_records(conn: sqlite3.Connection, doc_id: str) -> list[ChangeRecordRow]:
+def insert_change_records(conn: sqlite3.Connection, rows: Sequence[ChangeRecordRow]) -> int:
+    """Insert several change records in ONE transaction: all are stored or none."""
+    with transaction(conn):
+        for row in rows:
+            conn.execute(_INSERT_CHANGE, _change_params(row))
+    return len(rows)
+
+
+def _change(r: sqlite3.Row) -> ChangeRecordRow:
+    return ChangeRecordRow(
+        change_id=r["change_id"],
+        doc_id=r["doc_id"],
+        from_version_id=r["from_version_id"],
+        to_version_id=r["to_version_id"],
+        old_para_id=r["old_para_id"],
+        new_para_id=r["new_para_id"],
+        change_type=r["change_type"],
+        summary=r["summary"],
+        effective_date=_date_or_none(r["effective_date"]),
+        evidence_old=r["evidence_old"],
+        evidence_new=r["evidence_new"],
+        confidence=r["confidence"],
+        human_label=r["human_label"],
+        substantive=None if r["substantive"] is None else bool(r["substantive"]),
+        method=r["method"],
+        evidence=json.loads(r["evidence_json"]),
+        created_at=datetime.fromisoformat(r["created_at"]) if r["created_at"] else None,
+    )
+
+
+def list_pair_changes(
+    conn: sqlite3.Connection, doc_id: str, from_version_id: int, to_version_id: int
+) -> list[ChangeRecordRow]:
     return [
-        ChangeRecordRow(
-            change_id=r["change_id"],
-            doc_id=r["doc_id"],
-            from_version_id=r["from_version_id"],
-            to_version_id=r["to_version_id"],
-            old_para_id=r["old_para_id"],
-            new_para_id=r["new_para_id"],
-            change_type=r["change_type"],
-            summary=r["summary"],
-            effective_date=date.fromisoformat(r["effective_date"]) if r["effective_date"] else None,
-            evidence_old=r["evidence_old"],
-            evidence_new=r["evidence_new"],
-            confidence=r["confidence"],
-            human_label=r["human_label"],
-        )
-        for r in _all(conn, _LIST_CHANGES, (doc_id,))
+        _change(r) for r in _all(conn, _LIST_PAIR_CHANGES, (doc_id, from_version_id, to_version_id))
     ]
+
+
+def correct_change(
+    conn: sqlite3.Connection,
+    change_id: int,
+    new_label: ChangeType,
+    reviewer: str,
+    note: str | None = None,
+) -> LabelHistoryRow:
+    """Record a human correction: set human_label and append the history row atomically.
+    The machine suggestion (change_type) is never overwritten."""
+    entry = LabelHistoryRow(
+        change_id=change_id,
+        labelled_at=datetime.now(UTC),
+        previous_label=None,
+        new_label=new_label,
+        reviewer=reviewer,
+        note=note,
+    )
+    with transaction(conn):
+        row = conn.execute(_GET_LABEL, (change_id,)).fetchone()
+        if row is None:
+            raise StorageError(f"no change record {change_id}")
+        entry = entry.model_copy(update={"previous_label": row["human_label"]})
+        conn.execute(_SET_LABEL, (entry.new_label, change_id))
+        conn.execute(
+            _INSERT_HISTORY,
+            (
+                change_id,
+                _iso_utc(entry.labelled_at),
+                entry.previous_label,
+                entry.new_label,
+                entry.reviewer,
+                entry.note,
+            ),
+        )
+    return entry
+
+
+def list_label_history(conn: sqlite3.Connection, change_id: int) -> list[LabelHistoryRow]:
+    return [
+        LabelHistoryRow(
+            change_id=r["change_id"],
+            labelled_at=datetime.fromisoformat(r["labelled_at"]),
+            previous_label=r["previous_label"],
+            new_label=r["new_label"],
+            reviewer=r["reviewer"],
+            note=r["note"],
+        )
+        for r in _all(conn, _LIST_HISTORY, (change_id,))
+    ]
+
+
+def list_change_records(conn: sqlite3.Connection, doc_id: str) -> list[ChangeRecordRow]:
+    return [_change(r) for r in _all(conn, _LIST_CHANGES, (doc_id,))]
 
 
 def backup(conn: sqlite3.Connection, dest: Path) -> None:

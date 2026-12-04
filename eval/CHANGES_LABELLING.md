@@ -9,7 +9,10 @@ one JSON object per line:
  "effective_date": "2025-06-12", "note": "low-risk updation moved from 8 to 10 years"}
 ```
 
-- `change_type`: one of `added`, `removed`, `modified`, `tightened`, `relaxed`, `renumbered`.
+- `change_type`: one of `added`, `removed`, `modified`, `tightened`, `relaxed`, `renumbered`,
+  `replaced` (split or merged), `clarification` (explanation added, obligation unchanged),
+  `formatting` (case, punctuation or spacing only), `effective_date_change` (same text, new
+  effective date in the amendment footnote).
 - Use `null` for `old_para_id` (added) or `new_para_id` (removed).
 - `tightened` = obligation stricter (shorter deadline, lower limit, new requirement);
   `relaxed` = less strict; `modified` = changed without a clear direction.
@@ -19,3 +22,6 @@ Only the current consolidated versions are indexed. Older versions must be fetch
 add their RBI URLs (with dates) to `data/sources.yaml` under a version entry, or save the files in
 `data/raw_manual/<DOC_ID>/<YYYY-MM-DD>.html`, then run `reglens parse` and `reglens db load`.
 `reglens diff --doc KYC --old <date> --new <date>` then lists the aligned candidate pairs to label.
+Label from the two texts yourself, not from `--classify` output (that would bias the labels).
+`reglens eval --stage changes` then scores the rules per type (precision / recall / F1) and lists
+every miss in `eval/changes_report.md`.

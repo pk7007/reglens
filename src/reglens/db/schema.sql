@@ -165,3 +165,57 @@ CREATE TABLE parse_reports (
 );
 
 CREATE INDEX parse_reports_doc ON parse_reports (doc_id, parsed_at);
+
+-- migration: 4 change_intelligence
+-- SQLite cannot alter a CHECK constraint, so change_records is rebuilt (rows copied unchanged).
+-- Suggestions are machine-generated (method rules / llm); human corrections go to human_label and
+-- every correction is kept in change_label_history.
+CREATE TABLE change_records_v4 (
+    change_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id          TEXT NOT NULL REFERENCES documents (doc_id),
+    from_version_id INTEGER NOT NULL REFERENCES document_versions (version_id),
+    to_version_id   INTEGER NOT NULL REFERENCES document_versions (version_id),
+    old_para_id     TEXT,
+    new_para_id     TEXT,
+    change_type     TEXT NOT NULL CHECK (change_type IN
+                        ('added', 'removed', 'modified', 'tightened', 'relaxed', 'renumbered', 'replaced',
+                        'clarification', 'formatting', 'effective_date_change')),
+    summary         TEXT NOT NULL,
+    effective_date  TEXT,
+    evidence_old    TEXT,
+    evidence_new    TEXT,
+    confidence      REAL CHECK (confidence IS NULL OR (confidence >= 0 AND confidence <= 1)),
+    human_label     TEXT CHECK (human_label IS NULL OR human_label IN
+                        ('added', 'removed', 'modified', 'tightened', 'relaxed', 'renumbered', 'replaced',
+                        'clarification', 'formatting', 'effective_date_change')),
+    substantive     INTEGER CHECK (substantive IS NULL OR substantive IN (0, 1)),
+    method          TEXT NOT NULL DEFAULT 'rules' CHECK (method IN ('rules', 'llm', 'human')),
+    evidence_json   TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(evidence_json)),
+    created_at      TEXT,
+    CHECK (old_para_id IS NOT NULL OR new_para_id IS NOT NULL)
+);
+
+INSERT INTO change_records_v4 (change_id, doc_id, from_version_id, to_version_id, old_para_id,
+    new_para_id, change_type, summary, effective_date, evidence_old, evidence_new, confidence,
+    human_label)
+SELECT change_id, doc_id, from_version_id, to_version_id, old_para_id, new_para_id, change_type,
+    summary, effective_date, evidence_old, evidence_new, confidence, human_label
+FROM change_records;
+
+DROP TABLE change_records;
+
+ALTER TABLE change_records_v4 RENAME TO change_records;
+
+CREATE INDEX change_records_doc ON change_records (doc_id);
+
+CREATE TABLE change_label_history (
+    history_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    change_id       INTEGER NOT NULL REFERENCES change_records (change_id),
+    labelled_at     TEXT NOT NULL,
+    previous_label  TEXT,
+    new_label       TEXT NOT NULL CHECK (new_label IN
+                        ('added', 'removed', 'modified', 'tightened', 'relaxed', 'renumbered', 'replaced',
+                        'clarification', 'formatting', 'effective_date_change')),
+    reviewer        TEXT NOT NULL CHECK (length(reviewer) BETWEEN 1 AND 80),
+    note            TEXT
+);

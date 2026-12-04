@@ -347,6 +347,66 @@ def adversarial_eval(settings: Settings, ask_fn: Callable[[str], AskOutcome]) ->
     return summary
 
 
+CHANGES_FILE = EVAL_DIR / "changes.jsonl"
+
+
+def changes_eval(settings: Settings) -> dict[str, object]:
+    """Score rule-based change types against the user's labels (eval/changes.jsonl) and write
+    eval/changes_report.md listing every miss. Refuses to run without labels."""
+    from collections import defaultdict
+
+    from reglens.classify import evaluate_changes, load_change_labels, merge_reports
+    from reglens.sources import atomic_write_bytes
+    from reglens.versions import change_report
+
+    labels = load_change_labels(CHANGES_FILE)
+    if not labels:
+        raise ValueError(
+            "eval/changes.jsonl has no labels yet: label pairs first (eval/CHANGES_LABELLING.md)"
+        )
+    groups: dict[tuple[str, object, object], list] = defaultdict(list)
+    for label in labels:
+        groups[(label.doc_id, label.old_version, label.new_version)].append(label)
+    conn = repo.connect(settings.db_path)
+    try:
+        repo.migrate(conn)
+        reports = []
+        for (doc_id, old, new), group in sorted(groups.items(), key=lambda g: str(g[0])):
+            _, _, suggestions = change_report(conn, settings, doc_id, old, new)  # type: ignore[arg-type]
+            reports.append(evaluate_changes(group, suggestions))
+    finally:
+        conn.close()
+    report = merge_reports(reports)
+    lines = [
+        "# Change classification evaluation",
+        "",
+        f"Generated {datetime.now(UTC):%Y-%m-%d %H:%M} UTC. {report['labels']} labelled pairs "
+        f"(user labels), {report['aligned']} aligned, accuracy {_fmt(report['accuracy'])}. "
+        "Only labelled pairs are scored (labels are a sample).",
+        "",
+        "| Type | TP | FP | FN | Precision | Recall | F1 |",
+        "|---|---|---|---|---|---|---|",
+        *[
+            f"| {t} | {c['tp']} | {c['fp']} | {c['fn']} | {_fmt(c['precision'])} | "
+            f"{_fmt(c['recall'])} | {_fmt(c['f1'])} |"
+            for t, c in report["per_type"].items()  # type: ignore[attr-defined]
+        ],
+        "",
+        "## Every miss",
+        "",
+        *(
+            [
+                f"- {m['pair_id']}: labelled {m['label']}, predicted {m['predicted']}"
+                for m in report["misses"]  # type: ignore[attr-defined]
+            ]
+            or ["- none"]
+        ),
+    ]
+    text = "\n".join(lines) + "\n"
+    atomic_write_bytes(EVAL_DIR / "changes_report.md", text.encode("utf-8"))
+    return report
+
+
 def dump(obj: object) -> str:
     return json.dumps(obj, indent=2, default=str)
 

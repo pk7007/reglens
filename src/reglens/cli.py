@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, get_args
 
 from reglens import __version__
 from reglens.config import Settings, get_settings
+from reglens.db.records import ChangeType
 from reglens.errors import RegLensError, StorageError
 from reglens.fetch import Format
 
@@ -47,9 +48,20 @@ def build_parser() -> argparse.ArgumentParser:
     df.add_argument("--doc", required=True)
     df.add_argument("--old", required=True, type=date.fromisoformat, help="YYYY-MM-DD")
     df.add_argument("--new", required=True, type=date.fromisoformat, help="YYYY-MM-DD")
+    df.add_argument("--classify", action="store_true", help="rule-based change types + evidence")
+    df.add_argument("--save", action="store_true", help="store suggestions (implies --classify)")
+    ch = sub.add_parser("changes", help="list stored change suggestions or correct a label")
+    ch.add_argument("action", choices=["list", "label", "history"])
+    ch.add_argument("--doc")
+    ch.add_argument("--id", type=int, dest="change_id")
+    ch.add_argument("--type", dest="label", choices=list(get_args(ChangeType)))
+    ch.add_argument("--reviewer")
+    ch.add_argument("--note")
     ev = sub.add_parser("eval", help="evaluate on eval/qa.jsonl (dev by default)")
     ev.add_argument(
-        "--stage", choices=["retrieval", "calibrate", "full", "adversarial"], default="retrieval"
+        "--stage",
+        choices=["retrieval", "calibrate", "full", "adversarial", "changes"],
+        default="retrieval",
     )
     ev.add_argument("--split", choices=["dev", "heldout", "all"], default="dev")
     ev.add_argument(
@@ -116,12 +128,7 @@ def _cmd_db(args: argparse.Namespace, settings: Settings) -> int:
             return 0
         version = repo.schema_version(conn)
         counts = (
-            {
-                t: _count(conn, t)
-                if version >= PROVENANCE_SCHEMA or t not in PROVENANCE_TABLES
-                else "n/a"
-                for t in repo.TABLES
-            }
+            {t: _count(conn, t) if version >= TABLE_SINCE.get(t, 1) else "n/a" for t in repo.TABLES}
             if version
             else {}
         )
@@ -133,8 +140,14 @@ def _cmd_db(args: argparse.Namespace, settings: Settings) -> int:
         conn.close()
 
 
-PROVENANCE_SCHEMA = 3  # migration that added the tables below
-PROVENANCE_TABLES = frozenset({"paragraph_amendments", "fetch_log", "parse_reports"})
+PROVENANCE_SCHEMA = 3  # migration that added per-document provenance (fetch log, parse reports)
+# tables added after the initial schema -> the migration that created them
+TABLE_SINCE = {
+    "paragraph_amendments": 3,
+    "fetch_log": 3,
+    "parse_reports": 3,
+    "change_label_history": 4,
+}
 
 
 def _count(conn: "Connection", table: str) -> int:
@@ -242,7 +255,79 @@ def _load_versions(conn, settings: Settings) -> int:
     return 0
 
 
+def _cmd_classified_diff(args: argparse.Namespace, settings: Settings) -> int:
+    from reglens.db import repository as repo
+    from reglens.versions import change_report, save_changes
+
+    conn = repo.connect(settings.db_path)
+    try:
+        repo.migrate(conn)
+        v_old, v_new, suggestions = change_report(conn, settings, args.doc, args.old, args.new)
+        saved = save_changes(conn, args.doc, v_old, v_new, suggestions) if args.save else 0
+    finally:
+        conn.close()
+    print(  # noqa: T201
+        f"{args.doc}: {v_old.version_date} -> {v_new.version_date}: {len(suggestions)} changes "
+        "(rule-based suggestions; confidence = rule strength, not a probability; verify against "
+        "both versions)"
+    )
+    for sg in suggestions:
+        old_ids, new_ids = ",".join(sg.old_ids) or "-", ",".join(sg.new_ids) or "-"
+        eff = f" effective {sg.effective_date}" if sg.effective_date else ""
+        print(  # noqa: T201
+            f"  {sg.change_type:<22} {old_ids} -> {new_ids} conf={sg.confidence}"
+            f"{'' if sg.substantive else ' (non-substantive)'}{eff}: {'; '.join(sg.evidence)}"
+        )
+    if args.save:
+        logger.info("stored %d change suggestions", saved)
+    return 0
+
+
+def _cmd_changes(args: argparse.Namespace, settings: Settings) -> int:
+    from reglens.db import repository as repo
+
+    if not settings.db_path.is_file():
+        raise ValueError("no database (run: reglens db migrate)")
+    conn = repo.connect(settings.db_path)
+    try:
+        repo.migrate(conn)
+        if args.action == "list":
+            if not args.doc:
+                raise ValueError("--doc is required for list")
+            for c in repo.list_change_records(conn, args.doc):
+                label = f" human={c.human_label}" if c.human_label else ""
+                print(  # noqa: T201
+                    f"#{c.change_id} {c.change_type}{label} {c.old_para_id or '-'} -> "
+                    f"{c.new_para_id or '-'} conf={c.confidence} method={c.method}"
+                )
+            return 0
+        if args.change_id is None:
+            raise ValueError("--id is required")
+        if args.action == "label":
+            if not args.label or not args.reviewer:
+                raise ValueError("--type and --reviewer are required for label")
+            e = repo.correct_change(conn, args.change_id, args.label, args.reviewer, args.note)
+            logger.info(
+                "change %d labelled %s (was %s) by %s",
+                e.change_id,
+                e.new_label,
+                e.previous_label,
+                e.reviewer,
+            )
+            return 0
+        for h in repo.list_label_history(conn, args.change_id):
+            print(  # noqa: T201
+                f"{h.labelled_at:%Y-%m-%d %H:%M} {h.previous_label} -> {h.new_label} "
+                f"by {h.reviewer}" + (f": {h.note}" if h.note else "")
+            )
+        return 0
+    finally:
+        conn.close()
+
+
 def _cmd_diff(args: argparse.Namespace, settings: Settings) -> int:
+    if args.classify or args.save:
+        return _cmd_classified_diff(args, settings)
     from reglens.align import changes_only
     from reglens.db import repository as repo
     from reglens.versions import diff
@@ -398,6 +483,9 @@ def _cmd_eval(args: argparse.Namespace, settings: Settings) -> int:
     from reglens import eval_run
     from reglens.service import load_index
 
+    if args.stage == "changes":  # deterministic: needs no index and no model
+        print(eval_run.dump(eval_run.changes_eval(settings)))  # noqa: T201
+        return 0
     if args.stage == "adversarial" and not args.approved_adversarial:
         raise ValueError("adversarial cases need user approval: pass --approved-adversarial")
     index = load_index(settings)
@@ -483,6 +571,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_search(args, settings)
         if args.command == "diff":
             return _cmd_diff(args, settings)
+        if args.command == "changes":
+            return _cmd_changes(args, settings)
         if args.command == "eval":
             return _cmd_eval(args, settings)
         if args.command in ("ask", "verify"):
