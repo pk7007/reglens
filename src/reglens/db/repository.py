@@ -430,6 +430,16 @@ SELECT p.para_id, a.* FROM paragraph_amendments a JOIN paragraphs p USING (para_
 WHERE p.version_id = ? ORDER BY p.para_pk, a.amendment_pk
 """
 _LIST_PARAGRAPHS = "SELECT * FROM paragraphs WHERE version_id = ? ORDER BY para_pk"
+_GET_PARAGRAPH = (
+    "SELECT * FROM paragraphs WHERE version_id = ? AND para_id = ? ORDER BY para_pk LIMIT 1"
+)
+_PARAGRAPH_AMENDMENTS = """
+SELECT p.para_id, a.* FROM paragraph_amendments a JOIN paragraphs p USING (para_pk)
+WHERE p.para_pk = ? ORDER BY a.amendment_pk
+"""
+_VERSIONS_ON = (
+    "SELECT * FROM document_versions WHERE doc_id = ? AND version_date = ? ORDER BY version_id"
+)
 
 
 def text_sha256(text: str) -> str:
@@ -513,35 +523,57 @@ def backfill_paragraphs(
     return filled
 
 
+def _paragraph(r: sqlite3.Row) -> ParagraphRow:
+    try:
+        heading_path = json.loads(r["heading_path"])
+    except (TypeError, ValueError) as exc:
+        raise StorageError(f"paragraph {r['para_pk']}: corrupt heading_path") from exc
+    return ParagraphRow(
+        para_pk=r["para_pk"],
+        doc_id=r["doc_id"],
+        version_id=r["version_id"],
+        para_id=r["para_id"],
+        heading_path=heading_path,
+        text_sha256=r["text_sha256"],
+        source_url=r["source_url"],
+        text=r["text"],
+    )
+
+
+def _amendment(r: sqlite3.Row) -> AmendmentRow:
+    return AmendmentRow(
+        para_id=r["para_id"],
+        footnote_id=r["footnote_id"],
+        action=r["action"],
+        instrument=r["instrument"],
+        instrument_date=_date_or_none(r["instrument_date"]),
+        effective_date=_date_or_none(r["effective_date"]),
+        footnote_text=r["footnote_text"],
+    )
+
+
 def list_paragraphs(conn: sqlite3.Connection, version_id: int) -> list[ParagraphRow]:
-    return [
-        ParagraphRow(
-            para_pk=r["para_pk"],
-            doc_id=r["doc_id"],
-            version_id=r["version_id"],
-            para_id=r["para_id"],
-            heading_path=json.loads(r["heading_path"]),
-            text_sha256=r["text_sha256"],
-            source_url=r["source_url"],
-            text=r["text"],
-        )
-        for r in _all(conn, _LIST_PARAGRAPHS, (version_id,))
-    ]
+    return [_paragraph(r) for r in _all(conn, _LIST_PARAGRAPHS, (version_id,))]
 
 
 def list_amendments(conn: sqlite3.Connection, version_id: int) -> list[AmendmentRow]:
-    return [
-        AmendmentRow(
-            para_id=r["para_id"],
-            footnote_id=r["footnote_id"],
-            action=r["action"],
-            instrument=r["instrument"],
-            instrument_date=_date_or_none(r["instrument_date"]),
-            effective_date=_date_or_none(r["effective_date"]),
-            footnote_text=r["footnote_text"],
-        )
-        for r in _all(conn, _LIST_AMENDMENTS, (version_id,))
-    ]
+    return [_amendment(r) for r in _all(conn, _LIST_AMENDMENTS, (version_id,))]
+
+
+def get_paragraph(conn: sqlite3.Connection, version_id: int, para_id: str) -> ParagraphRow | None:
+    """The first stored paragraph with this id in a version (first occurrence wins, as in
+    chunking)."""
+    row = _one(conn, _GET_PARAGRAPH, (version_id, para_id))
+    return _paragraph(row) if row else None
+
+
+def paragraph_amendments(conn: sqlite3.Connection, para_pk: int) -> list[AmendmentRow]:
+    return [_amendment(r) for r in _all(conn, _PARAGRAPH_AMENDMENTS, (para_pk,))]
+
+
+def list_versions_on(conn: sqlite3.Connection, doc_id: str, version_date: date) -> list[VersionRow]:
+    """Every stored version with exactly this version date (normally zero or one)."""
+    return [_version(r) for r in _all(conn, _VERSIONS_ON, (doc_id, version_date.isoformat()))]
 
 
 # ------------------------------------------------------------------ fetch log and parse reports

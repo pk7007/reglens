@@ -46,6 +46,7 @@ variables, then `.env`. Every key is listed in `.env.example`:
 | `STORE_QUESTION_TEXT` | `false` | Store raw question text; otherwise only the keyed hash |
 | `QUESTION_HASH_KEY` | unset | Secret (>= 32 chars) for the HMAC-SHA256 question hash; required to log queries |
 | `CHUNK_MAX_CHARS` | `1500` | Longer paragraphs split at sub-clauses, then sentences; never merged |
+| `SOURCE_TEXT_MAX_CHARS` | `2000` | Verbatim source text shown per cited paragraph under an answer; longer text is cut and marked |
 | `RETRIEVAL_MODE` | `rrf` | `rrf` (ours), `ensemble` (LangChain), `vector`, `bm25` |
 | `TOP_K` / `CANDIDATE_K` / `RRF_K` | `5` / `20` / `60` | Paragraphs kept / candidates per retriever / RRF constant |
 | `EMBEDDING_MODEL` / `EMBEDDING_DIM` | `gemini-embedding-2` / `768` | Verified in the Gemini docs (ADR-001) |
@@ -117,6 +118,13 @@ streamlit run src/reglens/ui.py                   # UI: ask + change report
 Every answer cites `[DOC_ID §para_id]` or says "Not covered in the indexed RBI documents." (with the
 closest paragraphs), shows the version date and "Informational only, verify against the official RBI
 text", and is logged to SQLite. Unsupported claims are removed by a separate verifier prompt.
+
+An answer is shown in two parts: the **AI summary** (labelled as an interpretation) and, for each
+citation, the **verbatim source text** of that paragraph as stored for the exact indexed version, with
+the document title, type and reference, the version and publication date, amendment footnotes, and
+effective dates only where the source states them (registry or footnote; otherwise "not stated in the
+indexed source"). If the stored paragraph is missing or does not contain the retrieved text, the
+retrieved index text is shown instead and marked "may be partial".
 
 ## Evaluation
 

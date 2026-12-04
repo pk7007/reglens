@@ -52,6 +52,8 @@ class Settings(BaseSettings):
 
     # Chunking and retrieval (ADR-001)
     chunk_max_chars: int = Field(default=1500, ge=200, le=8000)
+    # verbatim source text shown under an answer, per cited paragraph (longer text is cut)
+    source_text_max_chars: int = Field(default=2000, ge=200, le=20000)
     retrieval_mode: Literal["rrf", "ensemble", "vector", "bm25"] = "rrf"
     top_k: int = Field(default=5, ge=1, le=20)
     candidate_k: int = Field(default=20, ge=1, le=100)  # per retriever, before fusion

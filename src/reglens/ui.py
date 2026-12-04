@@ -1,4 +1,5 @@
-"""Streamlit UI: ask (citations + version dates) and change report. Same functions as the CLI.
+"""Streamlit UI: ask (AI summary + verbatim cited source text with dates) and change report.
+Same functions as the CLI.
 
 Run: streamlit run src/reglens/ui.py
 """
@@ -11,10 +12,19 @@ from reglens.align import Para, align, changes_only
 from reglens.config import Settings, get_settings
 from reglens.errors import RegLensError
 from reglens.generate import DISCLAIMER
+from reglens.present import (
+    CUT_MARK,
+    NOT_STATED,
+    SOURCES_HEADING,
+    SUMMARY_HEADING,
+    SourceView,
+    footnote_line,
+    safe_url,
+)
 
 logger = logging.getLogger(__name__)
 
-_MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~$])")
+_MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~$&])")
 MAX_QUESTIONS_PER_SESSION = 30
 
 
@@ -57,6 +67,35 @@ def _resources(settings: Settings):
     return load()
 
 
+def _source_expander(v: SourceView) -> None:
+    """One cited paragraph: verbatim text, title, type, version and stated dates (all escaped)."""
+    import streamlit as st
+
+    label = f"[{v.doc_id} §{v.para_id}] {v.title or ''}".strip()
+    with st.expander(md_escape(label), expanded=False):
+        meta = f"{v.kind} | " if v.kind else ""
+        st.caption(
+            md_escape(
+                f"{meta}version {v.version_date or 'unknown'} | published "
+                f"{v.publication_date or NOT_STATED} | effective {v.effective_text}"
+            )
+        )
+        for a in v.amendments:
+            st.caption(md_escape(footnote_line(a)))
+        text = v.text + (f" {CUT_MARK}" if v.truncated else "")
+        quoted = ("> " + md_escape(line) for line in text.splitlines() or [""])
+        st.markdown("  \n".join(quoted))  # every line quoted, so no line escapes the quote
+        if v.text_origin == "index":
+            st.caption(
+                "Retrieved index text (the stored paragraph was not available); may be partial."
+            )
+        url = safe_url(v.url)
+        if url:
+            st.markdown(f"[{md_escape(url)}](<{url}>)")
+        else:
+            st.caption("Source URL not shown: not an RBI https URL.")
+
+
 def ask_tab(settings: Settings) -> None:
     import streamlit as st
 
@@ -90,8 +129,14 @@ def ask_tab(settings: Settings) -> None:
         st.error("Could not answer right now (see server log).")
         return
     answer = result.answer
+    if not answer.refused:
+        st.caption(SUMMARY_HEADING)
     (st.warning if answer.refused else st.success)(md_escape(answer.text))
-    if answer.citations:
+    if answer.citations and result.sources:
+        st.markdown(f"**{SOURCES_HEADING}**")
+        for v in result.sources:
+            _source_expander(v)
+    elif answer.citations:
         st.markdown("**Sources**")
         for c in answer.citations:
             version = result.generation.version_dates.get(c.doc_id)

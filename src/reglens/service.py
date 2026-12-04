@@ -2,7 +2,7 @@
 
 import logging
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
@@ -13,8 +13,9 @@ from reglens.config import Settings
 from reglens.db import repository as repo
 from reglens.embed import cached_embeddings
 from reglens.errors import IndexNotReadyError
-from reglens.generate import Generation, generate, render, validate_question
+from reglens.generate import Generation, generate, validate_question
 from reglens.models import Answer
+from reglens.present import SourceView, cited_sources, render_answer
 from reglens.retrieve import HybridIndex, chunks_path, load_chunks, save_chunks
 from reglens.sources import load_sources
 from reglens.verify import Verification, verify
@@ -68,15 +69,20 @@ class AskResult:
     generation: Generation
     verification: Verification | None
     query_id: str | None
+    sources: list[SourceView] = field(default_factory=list)  # verbatim text per citation
 
     @property
     def answer(self) -> Answer:
         return self.verification.answer if self.verification else self.generation.answer
 
-    def render(self) -> str:
+    @property
+    def shown(self) -> Generation:
+        """The generation with the final (verified) answer."""
         gen = self.generation
-        shown = Generation(self.answer, gen.hits, gen.invalid_citations, gen.version_dates)
-        text = render(shown)
+        return Generation(self.answer, gen.hits, gen.invalid_citations, gen.version_dates)
+
+    def render(self) -> str:
+        text = render_answer(self.shown, self.sources)
         ver = self.verification
         if ver and any(c.supported is None for c in ver.claims):
             text += "\nWarning: claim verification was unavailable; claims are unverified."
@@ -115,4 +121,7 @@ def ask(
     ver = state.get("ver")
     if not isinstance(gen, Generation):  # unreachable: audited re-raises generation errors
         raise RuntimeError("generation state missing")
-    return AskResult(gen, ver if isinstance(ver, Verification) else None, query_id)
+    checked = ver if isinstance(ver, Verification) else None
+    final = checked.answer if checked else gen.answer
+    shown = Generation(final, gen.hits, gen.invalid_citations, gen.version_dates)
+    return AskResult(gen, checked, query_id, cited_sources(conn, settings, shown))
