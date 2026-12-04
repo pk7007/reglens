@@ -54,6 +54,7 @@ variables, then `.env`. Every key is listed in `.env.example`:
 | `SOURCE_TEXT_MAX_CHARS` | `2000` | Verbatim source text shown per cited paragraph under an answer; longer text is cut and marked |
 | `RETRIEVAL_MODE` | `rrf` | `rrf` (ours), `ensemble` (LangChain), `vector`, `bm25` |
 | `TOP_K` / `CANDIDATE_K` / `RRF_K` | `5` / `20` / `60` | Paragraphs kept / candidates per retriever / RRF constant |
+| `INDEX_ALL_VERSIONS` | `true` | Index every stored version (from `data/processed/versions` snapshots) so `ask --as-of` can search the version in force on a past date |
 | `EMBEDDING_MODEL` / `EMBEDDING_DIM` | `gemini-embedding-2` / `768` | Verified in the Gemini docs (ADR-001) |
 | `EMBED_REQUESTS_PER_MINUTE` | `90` | Client-side throttle (free tier allows 100/min) |
 | `CHAT_MODEL` / `VERIFY_MODEL` | `gemini-3.5-flash-lite` | Answer and claim-verification models |
@@ -176,6 +177,26 @@ the document title, type and reference, the version and publication date, amendm
 effective dates only where the source states them (registry or footnote; otherwise "not stated in the
 indexed source"). If the stored paragraph is missing or does not contain the retrieved text, the
 retrieved index text is shown instead and marked "may be partial".
+
+### Asking as of a past date
+
+```powershell
+python -m reglens.cli ask "How often must high-risk customers' KYC be updated?" --as-of 2024-01-01
+```
+
+How an as-of question works:
+- **Which versions are searched.** `reglens index` indexes every stored version of each document: the current parse, plus older versions from `data/processed/versions/` (`INDEX_ALL_VERSIONS`). An as-of question then searches, per document, only the latest version dated on or before that date.
+- **What the answer says.** It starts with "As of <date>: searched KYC version <date>, ..." and names any document that had no stored version yet.
+- **What is logged.** The query row stores the as-of date, and each citation stores the version it was cited from.
+- **Without `--as-of`.** Only the latest version of each document is searched, as before.
+- **Effective dates.** An effective date the source states (registry or amendment footnote) that falls after the as-of date (or after today) is labelled "not yet in force on <date>".
+
+Limits:
+- A version's date is the registry's `last_amended` date. It is the date that version took effect only if the registry entry is right. Effective dates are shown only where RBI states them.
+- Only one version of each document is stored so far. A question about a date before that version therefore finds no document in force and is refused.
+- An as-of date in the future is rejected.
+- When several versions are indexed, the `ensemble` mode cannot filter them and falls back to `rrf`, with a warning.
+- A version is searched from its version date on, even if RBI states a later effective date for some of its text. That text is labelled "not yet in force on <date>" next to the citation.
 
 ## Evaluation
 

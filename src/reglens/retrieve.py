@@ -8,9 +8,12 @@ parity comparison). ``rrf`` is ours, so fusion is deterministic and unit-tested 
 import json
 import logging
 import re
+import threading
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
@@ -18,6 +21,9 @@ from langchain_core.embeddings import Embeddings
 from reglens.chunk import Chunk
 from reglens.config import Settings
 from reglens.errors import IndexNotReadyError
+
+if TYPE_CHECKING:
+    from langchain_community.retrievers import BM25Retriever
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +120,9 @@ class SearchResult:
     hits: list[Hit]
     max_relevance: float  # best vector relevance among candidates: the refusal signal
     mode: str
+    as_of: date | None = None  # None: the latest indexed version of every document
+    versions: dict[str, date] = field(default_factory=dict)  # version searched per document
+    not_in_force: tuple[str, ...] = ()  # documents with no indexed version on or before as_of
 
 
 class HybridIndex:
@@ -129,7 +138,6 @@ class HybridIndex:
         collection_name: str | None = None,
     ) -> None:
         from langchain_chroma import Chroma
-        from langchain_community.retrievers import BM25Retriever
 
         if not chunks:
             raise IndexNotReadyError("no chunks to index (run: reglens parse, then reglens index)")
@@ -142,9 +150,49 @@ class HybridIndex:
             persist_directory=str(settings.index_dir / "chroma") if persist else None,
             collection_configuration={"hnsw": {"space": "cosine"}},
         )
-        self.bm25 = BM25Retriever.from_documents(
-            self.documents, k=settings.candidate_k, preprocess_func=tokenize
-        )
+        dates: dict[str, set[date]] = {}
+        for c in chunks:
+            dates.setdefault(c.doc_id, set()).add(c.version_date)
+        self.version_dates = {d: sorted(v) for d, v in dates.items()}
+        self.max_versions = max(len(v) for v in self.version_dates.values())
+        # BM25 is built per version view (term statistics of that view only, so a paragraph
+        # repeated across versions does not skew IDF); the latest view is the default index
+        self._bm25_views: dict[frozenset[tuple[str, date]], BM25Retriever] = {}
+        self._bm25_lock = threading.Lock()
+        self.bm25 = self._bm25_for(self.view(None)[0])
+
+    def view(self, as_of: date | None = None) -> tuple[dict[str, date], tuple[str, ...]]:
+        """The version of each document searched: the latest one on or before ``as_of``
+        (the latest indexed one when None), plus the documents with no version in force."""
+        view: dict[str, date] = {}
+        missing: list[str] = []
+        for doc_id, dates in self.version_dates.items():
+            in_force = [d for d in dates if as_of is None or d <= as_of]
+            if in_force:
+                view[doc_id] = in_force[-1]
+            else:
+                missing.append(doc_id)
+        return view, tuple(sorted(missing))
+
+    def _bm25_for(self, view: dict[str, date]) -> "BM25Retriever":
+        """The BM25 retriever over exactly the chunks of ``view`` (built once, thread-safe)."""
+        from langchain_community.retrievers import BM25Retriever
+
+        key = frozenset(view.items())
+        with self._bm25_lock:
+            retriever = self._bm25_views.get(key)
+            if retriever is None:
+                docs = [
+                    d
+                    for d in self.documents
+                    if view.get(d.metadata["doc_id"])
+                    == self.chunks[d.metadata["chunk_id"]].version_date
+                ]
+                retriever = BM25Retriever.from_documents(
+                    docs, k=self.settings.candidate_k, preprocess_func=tokenize
+                )
+                self._bm25_views[key] = retriever
+            return retriever
 
     def sync(self) -> tuple[int, int]:
         """Upsert all chunks into Chroma and delete stale ids; returns (upserted, deleted)."""
@@ -193,26 +241,63 @@ class HybridIndex:
         )
         return [doc.metadata["chunk_id"] for doc in ensemble.invoke(query)]
 
-    def search(self, query: str, mode: str | None = None, top_k: int | None = None) -> SearchResult:
-        """Top-k distinct paragraphs for the query using the configured (or given) mode."""
+    def search(
+        self,
+        query: str,
+        mode: str | None = None,
+        top_k: int | None = None,
+        *,
+        as_of: date | None = None,
+    ) -> SearchResult:
+        """Top-k distinct paragraphs for the query using the configured (or given) mode,
+        searching only the version of each document in force on ``as_of`` (default: latest)."""
         query = query.strip()
         if not query:
             raise ValueError("empty query")
         mode = mode or self.settings.retrieval_mode
+        if mode not in ("vector", "bm25", "rrf", "ensemble"):
+            raise ValueError(f"unknown retrieval mode: {mode}")
         top_k = top_k or self.settings.top_k
         k = self.settings.candidate_k
-        vector = self._vector(query, k)  # always run: it supplies relevance for the refusal gate
+        view, missing = self.view(as_of)
+        if not view:  # nothing in force on that date: no model call at all
+            return SearchResult([], 0.0, mode, as_of, {}, missing)
+        # one indexed version per document and all in force: no filtering (the original path)
+        filtered = self.max_versions > 1 or bool(missing)
+        if filtered and mode == "ensemble":
+            logger.warning("ensemble mode cannot filter versions; using rrf for this search")
+            mode = "rrf"
+
+        def allowed(chunk_id: str) -> bool:
+            chunk = self.chunks.get(chunk_id)
+            return chunk is not None and view.get(chunk.doc_id) == chunk.version_date
+
+        if filtered:
+            # widen until k chunks of the searched versions are found (or every chunk was seen),
+            # so chunks of other versions can never crowd the in-force ones out
+            wide = min(len(self.chunks), k * (self.max_versions + 1))
+            while True:
+                vector = [(c, r) for c, r in self._vector(query, wide) if allowed(c)][:k]
+                if len(vector) >= k or wide >= len(self.chunks):
+                    break
+                wide = min(len(self.chunks), wide * 2)
+        else:
+            vector = self._vector(query, k)  # always run: relevance for the refusal gate
         relevance = dict(vector)
+
+        def keyword() -> list[str]:
+            if not filtered or not missing and view == self.view(None)[0]:
+                return self._keyword(query)
+            return [d.metadata["chunk_id"] for d in self._bm25_for(view).invoke(query)]
+
         if mode == "vector":
             ranked = [(cid, score) for cid, score in vector]
         elif mode == "bm25":
-            ranked = [(cid, 1.0 / (r + 1)) for r, cid in enumerate(self._keyword(query))]
+            ranked = [(cid, 1.0 / (r + 1)) for r, cid in enumerate(keyword())]
         elif mode == "rrf":
-            ranked = rrf([[c for c, _ in vector], self._keyword(query)], k=self.settings.rrf_k)
-        elif mode == "ensemble":
-            ranked = [(cid, 1.0 / (r + 1)) for r, cid in enumerate(self._ensemble(query, k))]
+            ranked = rrf([[c for c, _ in vector], keyword()], k=self.settings.rrf_k)
         else:
-            raise ValueError(f"unknown retrieval mode: {mode}")
+            ranked = [(cid, 1.0 / (r + 1)) for r, cid in enumerate(self._ensemble(query, k))]
         hits: list[Hit] = []
         seen: set[tuple[str, str]] = set()
         for chunk_id, score in ranked:
@@ -225,7 +310,14 @@ class HybridIndex:
                 break
         # refusal signal: best vector relevance among the paragraphs actually used
         best = max((h.relevance or 0.0 for h in hits), default=0.0)
-        return SearchResult(hits=hits, max_relevance=best, mode=mode)
+        return SearchResult(
+            hits=hits,
+            max_relevance=best,
+            mode=mode,
+            as_of=as_of,
+            versions=view,
+            not_in_force=missing,
+        )
 
 
 def chunks_path(settings: Settings) -> Path:

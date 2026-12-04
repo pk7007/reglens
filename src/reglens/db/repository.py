@@ -742,12 +742,12 @@ def latest_parse_report(conn: sqlite3.Connection, doc_id: str) -> ParseReportRow
 _INSERT_QUERY = """
 INSERT INTO queries (query_id, asked_at, question, question_sha256, answer_text, refused,
     latency_ms, tokens_in, tokens_out, cost_inr, model_name, config_hash, confidence,
-    status, error_type)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    status, error_type, as_of_date)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 _INSERT_CITATION = """
-INSERT INTO query_citations (query_id, doc_id, para_id, source_url, verified)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO query_citations (query_id, doc_id, para_id, source_url, verified, version_date)
+VALUES (?, ?, ?, ?, ?, ?)
 """
 _GET_QUERY = "SELECT * FROM queries WHERE query_id = ?"
 _LIST_CITATIONS = "SELECT * FROM query_citations WHERE query_id = ? ORDER BY rowid"
@@ -783,12 +783,20 @@ def log_query(conn: sqlite3.Connection, query: QueryRow, citations: Sequence[Cit
                 query.confidence,
                 query.status,
                 query.error_type,
+                query.as_of_date.isoformat() if query.as_of_date else None,
             ),
         )
         conn.executemany(
             _INSERT_CITATION,
             [
-                (query_id, c.doc_id, c.para_id, c.source_url, int(c.verified))
+                (
+                    query_id,
+                    c.doc_id,
+                    c.para_id,
+                    c.source_url,
+                    int(c.verified),
+                    c.version_date.isoformat() if c.version_date else None,
+                )
                 for c in unique.values()
             ],
         )
@@ -824,6 +832,7 @@ def _query_row(r: sqlite3.Row) -> QueryRow:
         confidence=r["confidence"],
         status=r["status"],
         error_type=r["error_type"],
+        as_of_date=_date_or_none(r["as_of_date"]),
     )
 
 
@@ -834,6 +843,7 @@ def list_citations(conn: sqlite3.Connection, query_id: str) -> list[CitationRow]
             para_id=r["para_id"],
             source_url=r["source_url"],
             verified=bool(r["verified"]),
+            version_date=_date_or_none(r["version_date"]),
         )
         for r in _all(conn, _LIST_CITATIONS, (query_id,))
     ]

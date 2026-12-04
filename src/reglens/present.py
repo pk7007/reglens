@@ -10,7 +10,7 @@ index text is shown and marked as such.
 
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Literal
 from urllib.parse import quote
@@ -50,6 +50,9 @@ class SourceView:
     publication_date: date | None = None
     registry_effective_date: date | None = None
     amendments: tuple[AmendmentRow, ...] = field(default_factory=tuple)
+    # the date the answer applies to (as-of date, else the day it was asked): a stated
+    # effective date after it is labelled "not yet in force"
+    reference_date: date | None = None
 
     @property
     def effective_dates(self) -> list[tuple[date, str]]:
@@ -70,7 +73,18 @@ class SourceView:
 
     @property
     def effective_text(self) -> str:
-        return "; ".join(f"{d} ({where})" for d, where in self.effective_dates) or NOT_STATED
+        ref = self.reference_date
+
+        def one(d: date, where: str) -> str:
+            pending = ref is not None and d > ref
+            return f"{d} ({where}" + (f"; not yet in force on {ref})" if pending else ")")
+
+        return "; ".join(one(d, w) for d, w in self.effective_dates) or NOT_STATED
+
+    @property
+    def not_yet_in_force(self) -> bool:
+        ref = self.reference_date
+        return ref is not None and any(d > ref for d, _ in self.effective_dates)
 
 
 def safe_url(url: str) -> str | None:
@@ -110,7 +124,10 @@ def _cut(text: str, limit: int) -> tuple[str, bool]:
 
 
 def cited_sources(
-    conn: repo.Connection | None, settings: Settings, gen: Generation
+    conn: repo.Connection | None,
+    settings: Settings,
+    gen: Generation,
+    reference_date: date | None = None,
 ) -> list[SourceView]:
     """A SourceView per distinct citation of the answer, in citation order. Never raises on
     storage problems (unreadable or corrupt rows): the retrieved index text is used instead."""
@@ -132,7 +149,7 @@ def cited_sources(
         if view is None:
             text, cut = _cut(" ".join(parts), settings.source_text_max_chars)
             view = SourceView(c.doc_id, c.para_id, c.url, version_date, text, "index", cut)
-        views.append(view)
+        views.append(replace(view, reference_date=reference_date))
     return views
 
 

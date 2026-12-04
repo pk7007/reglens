@@ -306,7 +306,7 @@ def test_migration_5_keeps_versions(tmp_path) -> None:
         ),
     )
     repo.add_document_version(conn, "KYC", T0.date(), "a" * 64)
-    assert repo.migrate(conn) == 1
+    assert repo.migrate(conn, target=5) == 1
     (v,) = repo.list_versions(conn, "KYC")
     assert v.content_sha256 == "a" * 64 and v.date_source is None  # unknown, not guessed
     assert repo.count_rows(conn, "monitor_runs") == 0

@@ -50,6 +50,13 @@ def build_parser() -> argparse.ArgumentParser:
     ask.add_argument("--no-verify", action="store_true", help="skip claim verification")
     verify = sub.add_parser("verify", help="ask, then show the claim-level verification")
     verify.add_argument("question")
+    for p in (ask, verify):
+        p.add_argument(
+            "--as-of",
+            dest="as_of",
+            type=date.fromisoformat,
+            help="YYYY-MM-DD: search only the versions in force on that date",
+        )
     df = sub.add_parser("diff", help="align two versions of a document (as of two dates)")
     df.add_argument("--doc", required=True)
     df.add_argument("--old", required=True, type=date.fromisoformat, help="YYYY-MM-DD")
@@ -509,7 +516,7 @@ def _cmd_ask(args: argparse.Namespace, settings: Settings, *, show_claims: bool)
     conn = repo.connect(settings.db_path)
     try:
         repo.migrate(conn)
-        result = ask(settings, args.question, index, llm, verifier, conn)
+        result = ask(settings, args.question, index, llm, verifier, conn, as_of=args.as_of)
     finally:
         conn.close()
     print(result.render())  # noqa: T201 - the answer is the command's output

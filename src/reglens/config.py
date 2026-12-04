@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     candidate_k: int = Field(default=20, ge=1, le=100)  # per retriever, before fusion
     rrf_k: int = Field(default=60, ge=1)
     chroma_collection: str = Field(default="reglens", pattern=r"^[a-zA-Z0-9_-]{3,63}$")
+    # index every stored version (from data/versions snapshots), so questions can be asked
+    # "as of" a past date; off = only the current parsed version is indexed
+    index_all_versions: bool = True
 
     # Gemini models (names verified against ai.google.dev docs on 2026-12-03; see ADR-001)
     embedding_model: str = "gemini-embedding-2"

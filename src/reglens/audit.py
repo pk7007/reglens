@@ -9,7 +9,7 @@ never logged.
 import logging
 import time
 from collections.abc import Callable, Collection, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from reglens.config import Settings
@@ -35,8 +35,13 @@ def log_answer(
     model_name: str,
     verified: Collection[tuple[str, str]] | None = None,
     asked_at: datetime | None = None,
+    as_of: date | None = None,
+    versions: Mapping[str, date] | None = None,
 ) -> str:
-    """Record a completed answer (or refusal) and its citations; returns the query_id."""
+    """Record a completed answer (or refusal) and its citations; returns the query_id.
+
+    ``as_of`` is the date asked about (None = current); ``versions`` the version date searched
+    per document, stored on each citation."""
     digest = question_digest(question, settings.question_hash_key)  # fails before any write
     checked = set(verified or ())
     row = QueryRow(
@@ -52,20 +57,23 @@ def log_answer(
         model_name=model_name,
         config_hash=settings.config_hash(),
         confidence=answer.confidence,
+        as_of_date=as_of,
     )
+    versions = versions or {}
     citations = [
         CitationRow(
             doc_id=c.doc_id,
             para_id=c.para_id,
             source_url=c.url,
             verified=(c.doc_id, c.para_id) in checked,
+            version_date=versions.get(c.doc_id),
         )
         for c in answer.citations
     ]
     query_id = repo.log_query(conn, row, citations)
     logger.info(
         "query_logged query_id=%s status=ok refused=%s latency_ms=%s tokens_in=%s tokens_out=%s "
-        "cost_inr=%s model=%s config_hash=%s sources=%s",
+        "cost_inr=%s model=%s config_hash=%s as_of=%s sources=%s",
         query_id,
         answer.refused,
         answer.latency_ms,
@@ -74,6 +82,7 @@ def log_answer(
         answer.cost_inr,
         model_name,
         row.config_hash,
+        as_of or "-",
         ",".join(f"{c.doc_id}§{c.para_id}" for c in answer.citations) or "-",
     )
     return query_id
@@ -88,6 +97,7 @@ def log_failure(
     model_name: str,
     latency_ms: int | None = None,
     asked_at: datetime | None = None,
+    as_of: date | None = None,
 ) -> str:
     """Record a failed generation as an error row: no answer, no citations, no token counts."""
     row = QueryRow(
@@ -101,6 +111,7 @@ def log_failure(
         config_hash=settings.config_hash(),
         status="error",
         error_type=type(error).__name__,
+        as_of_date=as_of,
     )
     query_id = repo.log_query(conn, row, [])
     logger.warning(
@@ -121,6 +132,8 @@ def audited(
     *,
     model_name: str,
     verified: Callable[[], Collection[tuple[str, str]]] | None = None,
+    as_of: date | None = None,
+    versions: Callable[[], Mapping[str, date]] | None = None,
 ) -> tuple[Answer, str | None]:
     """Run generate(question) and log exactly one row: the answer, or an error row on failure.
 
@@ -144,6 +157,7 @@ def audited(
                 model_name=model_name,
                 latency_ms=elapsed,
                 asked_at=asked_at,
+                as_of=as_of,
             )
         except StorageError as log_exc:
             logger.error("audit write failed for error row: %s", type(log_exc).__name__)
@@ -160,6 +174,8 @@ def audited(
             model_name=model_name,
             verified=verified() if verified else None,
             asked_at=asked_at,
+            as_of=as_of,
+            versions=versions() if versions else None,
         )
     except StorageError as log_exc:
         logger.error("audit write failed; answer returned unlogged: %s", type(log_exc).__name__)

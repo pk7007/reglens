@@ -82,6 +82,7 @@ class QueryRow(_Row):
     confidence: float | None = Field(default=None, ge=0, le=1)
     status: Literal["ok", "error"] = "ok"
     error_type: str | None = None
+    as_of_date: date | None = None  # the date the answer was asked "as of" (None = current)
 
     @model_validator(mode="after")
     def _error_rows_have_no_answer(self) -> "QueryRow":
@@ -95,6 +96,7 @@ class CitationRow(_Row):
     para_id: str
     source_url: str
     verified: bool
+    version_date: date | None = None  # the stored version the paragraph was cited from
 
 
 class EvalRunRow(_Row):

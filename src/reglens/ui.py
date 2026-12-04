@@ -104,8 +104,13 @@ def ask_tab(settings: Settings) -> None:
 
     with st.form("ask"):
         question = st.text_area("Question about the indexed RBI directions", max_chars=1000)
+        past = st.checkbox("Ask as of a past date (search the versions in force then)")
+        as_of_value = st.date_input("As of", value=date.today(), max_value=date.today())
         submitted = st.form_submit_button("Ask")
     if not submitted or not question.strip():
+        return
+    if past and not isinstance(as_of_value, date):
+        st.error("Choose one as-of date.")
         return
     asked = st.session_state.get("questions_asked", 0)
     if asked >= MAX_QUESTIONS_PER_SESSION:
@@ -118,7 +123,8 @@ def ask_tab(settings: Settings) -> None:
         try:
             repo.migrate(conn)
             with st.spinner("Retrieving, answering and verifying..."):
-                result = ask(settings, question, index, llm, verifier, conn)
+                as_of = as_of_value if past and isinstance(as_of_value, date) else None
+                result = ask(settings, question, index, llm, verifier, conn, as_of=as_of)
         finally:
             conn.close()
     except ValueError as exc:  # question validation: safe to show
@@ -129,6 +135,8 @@ def ask_tab(settings: Settings) -> None:
         st.error("Could not answer right now (see server log).")
         return
     answer = result.answer
+    if result.scope:
+        st.info(md_escape(result.scope))
     if not answer.refused:
         st.caption(SUMMARY_HEADING)
     (st.warning if answer.refused else st.success)(md_escape(answer.text))

@@ -61,7 +61,7 @@ Source: [PRODUCTION_READINESS_AUDIT.md](PRODUCTION_READINESS_AUDIT.md), 2026-12-
   - The migration keeps existing rows.
 - **Verification:** unit tests and a migration test on a copy of the real DB.
 
-## PR-04 No as-of Q&A; future-effective provisions not modelled (High)
+## PR-04 No as-of Q&A; future-effective provisions not modelled (High) — PARTIAL after P4: all stored versions indexed, `ask --as-of` searches the version in force, as-of date and cited version logged (migration 6), future effective dates labelled; real use needs older RBI versions (only one stored per document)
 - **Current:** the index holds the current version only. `paragraphs_as_of` is used by diffs only. Effective dates are stored but not used to filter answers.
 - **Failure scenario:** a user asks about the rule on 2024-01-01 and gets today's text. An amendment effective next month is presented as already in force.
 - **Proposed solution:**

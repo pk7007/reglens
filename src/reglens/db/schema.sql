@@ -267,3 +267,12 @@ CREATE TABLE monitor_checks (
     UNIQUE (run_id, doc_id)
 );
 CREATE INDEX monitor_checks_doc ON monitor_checks (doc_id, check_id);
+
+-- migration: 6 as_of_answers
+-- An answer can be asked "as of" a date: the versions in force on that date are searched.
+-- Each answer records that date and, per citation, the version it cited, so a logged answer
+-- can be traced to the exact text even after newer versions arrive.
+ALTER TABLE queries ADD COLUMN as_of_date TEXT
+    CHECK (as_of_date IS NULL OR date(as_of_date) = as_of_date);
+ALTER TABLE query_citations ADD COLUMN version_date TEXT
+    CHECK (version_date IS NULL OR date(version_date) = version_date);
