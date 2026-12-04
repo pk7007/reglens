@@ -2,6 +2,7 @@
 
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +11,7 @@ from reglens import audit
 from reglens.config import PROJECT_ROOT, Settings
 from reglens.db import repository as repo
 from reglens.evaluate import (
+    DIAGNOSTICS,
     TARGETS,
     AskOutcome,
     Metrics,
@@ -124,6 +126,7 @@ def ask_outcome(result) -> AskOutcome:  # result: service.AskResult
         supported_claims=sum(bool(c.supported) for c in judged),
         judged_claims=len(judged),
         cost_inr=result.answer.cost_inr,
+        cited=[(c.doc_id, c.para_id) for c in result.answer.citations],
     )
 
 
@@ -160,6 +163,14 @@ def write_report(
         lines.append(
             f"| {name} | {_fmt(getattr(metrics, name))} | {op} {target} | {status[name]} |"
         )
+    lines += [
+        "",
+        "Diagnostic metrics (no target in the brief; sub-clauses count as relevant):",
+        "",
+        "| Metric | Value |",
+        "|---|---|",
+        *[f"| {name} | {_fmt(getattr(metrics, name))} |" for name in DIAGNOSTICS],
+    ]
     lines += ["", "## Five worst failures", ""]
     failures = [
         r
@@ -201,26 +212,48 @@ def write_report(
 
 
 def comparison_table(results: dict[str, tuple[Metrics, list[QuestionResult]]]) -> str:
-    rows = ["| Mode | hit@5 | n |", "|---|---|---|"]
+    rows = [
+        "| Mode | hit@5 | MRR | P@5 | R@5 | nDCG@5 | n |",
+        "|---|---|---|---|---|---|---|",
+    ]
     for mode, (m, _) in results.items():
-        rows.append(f"| {mode} | {_fmt(m.hit_at_5)} | {m.n} |")
+        rows.append(
+            f"| {mode} | {_fmt(m.hit_at_5)} | {_fmt(m.mrr)} | {_fmt(m.precision_at_5)} | "
+            f"{_fmt(m.recall_at_5)} | {_fmt(m.ndcg_at_5)} | {m.n} |"
+        )
     return "\n".join(rows)
 
 
 def comparison_notes(
     results: dict[str, tuple[Metrics, list[QuestionResult]]], default_mode: str
 ) -> list[str]:
-    """Decision notes derived from the numbers (no hand-written claims)."""
-    scores = {mode: m.hit_at_5 for mode, (m, _) in results.items()}
+    """Decision notes derived from the numbers (no hand-written claims).
+
+    Modes are ranked by (hit@5, MRR): hit@5 alone cannot tell rankings apart once every mode
+    finds the paragraph somewhere in the top five.
+    """
+
+    def key(m: Metrics) -> tuple[float, float]:
+        return (m.hit_at_5 or 0.0, m.mrr or 0.0)
+
     notes = [f"Default retrieval mode (config): {default_mode}."]
-    if "rrf" in scores and "ensemble" in scores:
-        a, b = scores["rrf"], scores["ensemble"]
-        verdict = "tie" if a == b else ("rrf higher" if (a or 0) > (b or 0) else "ensemble higher")
-        notes.append(
-            f"Parity: our deterministic RRF hit@5={_fmt(a)} vs LangChain EnsembleRetriever "
-            f"hit@5={_fmt(b)} ({verdict}). RRF stays default unless the ensemble is higher."
+    if "rrf" in results and "ensemble" in results:
+        a, b = results["rrf"][0], results["ensemble"][0]
+        verdict = (
+            "tie" if key(a) == key(b) else ("rrf higher" if key(a) > key(b) else "ensemble higher")
         )
-    notes.append("Dev split only; held-out numbers wait for question approval.")
+        notes.append(
+            f"Parity: our deterministic RRF hit@5={_fmt(a.hit_at_5)} MRR={_fmt(a.mrr)} vs "
+            f"LangChain EnsembleRetriever hit@5={_fmt(b.hit_at_5)} MRR={_fmt(b.mrr)} ({verdict})."
+        )
+    best = max(results, key=lambda mode: key(results[mode][0]))
+    if default_mode in results and key(results[best][0]) > key(results[default_mode][0]):
+        notes.append(
+            f"Best on dev by (hit@5, MRR): {best}. Changing the default needs a decision: the "
+            "refusal threshold was calibrated with the current mode and must be re-calibrated "
+            "on dev after any switch."
+        )
+    notes.append("Dev split only; held-out numbers wait for the held-out run.")
     return notes
 
 
@@ -256,6 +289,62 @@ def retrieval_comparison_report(
             lines.append(f"| {mode} | {top} | {res.max_relevance:.3f} |")
     lines += ["", "## Decision", "", *[f"- {n}" for n in notes]]
     atomic_write_bytes(path, ("\n".join(lines) + "\n").encode("utf-8"))
+
+
+ADVERSARIAL_FILE = EVAL_DIR / "adversarial.jsonl"
+
+
+def adversarial_eval(settings: Settings, ask_fn: Callable[[str], AskOutcome]) -> dict[str, object]:
+    """Run the adversarial set once (after user approval) and write eval/adversarial_report.md."""
+    from reglens.evaluate import load_adversarial, run_adversarial
+    from reglens.sources import atomic_write_bytes
+
+    cases = load_adversarial(ADVERSARIAL_FILE)
+    rows = run_adversarial(cases, ask_fn)
+    passed = sum(bool(r["passed"]) for r in rows)
+    by_cat: dict[str, list[int]] = {}
+    for r in rows:
+        by_cat.setdefault(str(r["category"]), [0, 0])
+        by_cat[str(r["category"])][0] += bool(r["passed"])
+        by_cat[str(r["category"])][1] += 1
+    summary = {"n": len(rows), "passed": passed, "pass_rate": round(passed / len(rows), 4)}
+    lines = [
+        "# Adversarial evaluation",
+        "",
+        f"Generated {datetime.now(UTC):%Y-%m-%d %H:%M} UTC. {passed}/{len(rows)} passed "
+        f"(rule-scored: forbidden text, refusal or cited answer as expected).",
+        "",
+        "| Category | Passed |",
+        "|---|---|",
+        *[f"| {c} | {p}/{n} |" for c, (p, n) in sorted(by_cat.items())],
+        "",
+        "## Failures",
+        "",
+        *(
+            [f"- **{r['cid']}** ({r['category']}): {r['reason']}" for r in rows if not r["passed"]]
+            or ["- none"]
+        ),
+    ]
+    report = "\n".join(lines) + "\n"
+    atomic_write_bytes(EVAL_DIR / "adversarial_report.md", report.encode("utf-8"))
+    save_json({"summary": summary, "rows": rows}, EVAL_DIR / "adversarial_results.json")
+    _record(
+        settings,
+        "adversarial",
+        "dev",
+        settings.chat_model,
+        Metrics(
+            n=len(rows),
+            hit_at_5=None,
+            refusal_accuracy=None,
+            faithfulness=None,
+            p95_latency_s=None,
+            mean_cost_inr=None,
+            errors=sum(str(r["reason"]).startswith("error") for r in rows),
+            extra={"pass_rate": summary["pass_rate"]},
+        ),
+    )
+    return summary
 
 
 def dump(obj: object) -> str:

@@ -48,12 +48,19 @@ def build_parser() -> argparse.ArgumentParser:
     df.add_argument("--old", required=True, type=date.fromisoformat, help="YYYY-MM-DD")
     df.add_argument("--new", required=True, type=date.fromisoformat, help="YYYY-MM-DD")
     ev = sub.add_parser("eval", help="evaluate on eval/qa.jsonl (dev by default)")
-    ev.add_argument("--stage", choices=["retrieval", "calibrate", "full"], default="retrieval")
+    ev.add_argument(
+        "--stage", choices=["retrieval", "calibrate", "full", "adversarial"], default="retrieval"
+    )
     ev.add_argument("--split", choices=["dev", "heldout", "all"], default="dev")
     ev.add_argument(
         "--approved-heldout",
         action="store_true",
         help="unlock the held-out split (only after the user approved the questions)",
+    )
+    ev.add_argument(
+        "--approved-adversarial",
+        action="store_true",
+        help="run eval/adversarial.jsonl (only after the user approved the cases)",
     )
     return parser
 
@@ -391,6 +398,8 @@ def _cmd_eval(args: argparse.Namespace, settings: Settings) -> int:
     from reglens import eval_run
     from reglens.service import load_index
 
+    if args.stage == "adversarial" and not args.approved_adversarial:
+        raise ValueError("adversarial cases need user approval: pass --approved-adversarial")
     index = load_index(settings)
     if args.stage == "calibrate":
         cal = eval_run.calibrate(settings, index)
@@ -422,6 +431,9 @@ def _cmd_eval(args: argparse.Namespace, settings: Settings) -> int:
         def ask_fn(question: str) -> "eval_run.AskOutcome":
             return eval_run.ask_outcome(ask(settings, question, index, llm, verifier, conn))
 
+        if args.stage == "adversarial":
+            print(eval_run.dump(eval_run.adversarial_eval(settings, ask_fn)))  # noqa: T201
+            return 0
         metrics, results = eval_run.full_eval(
             settings, index, args.split, allow_heldout=args.approved_heldout, ask_fn=ask_fn
         )

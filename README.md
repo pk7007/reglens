@@ -125,6 +125,13 @@ text", and is logged to SQLite. Unsupported claims are removed by a separate ver
 from dev only; `--stage full` runs answers + verification. The held-out split is locked until the
 questions are approved (`--approved-heldout`). Reports: `eval/*.md`.
 
+Metrics: targets (hit@5, refusal accuracy, faithfulness, p95 latency, cost) plus diagnostics with
+no target: MRR, precision@5, recall@5, nDCG@5 (binary relevance, sub-clauses count), citation
+precision and completeness (final, verified citations of answered answerable questions) and the
+unsupported-claim rate. `eval/adversarial.jsonl` holds 16 robustness probes (prompt injection,
+out of scope, fabricated references, false premises, historical versions) scored by rules, not
+by a model; `reglens eval --stage adversarial --approved-adversarial` runs them once approved.
+
 ## Versions and change report
 
 `reglens db load` registers parsed documents as versions; `reglens diff --doc KYC --old 2024-01-01

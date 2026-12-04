@@ -108,6 +108,59 @@ def hit_at_k(q: Question, retrieved: list[tuple[str, str]], k: int = 5) -> bool:
     )
 
 
+def _relevant(q: Question, doc_id: str, para_id: str) -> bool:
+    return any(e.doc_id == doc_id and para_match(e.para_id, para_id) for e in q.expected)
+
+
+def _covered(q: Question, items: list[tuple[str, str]]) -> int:
+    """How many expected paragraphs are matched by at least one item."""
+    return sum(
+        any(e.doc_id == d and para_match(e.para_id, p) for d, p in items) for e in q.expected
+    )
+
+
+def retrieval_scores(
+    q: Question, retrieved: list[tuple[str, str]], k: int = 5
+) -> dict[str, float] | None:
+    """Ranking quality for one answerable question (binary relevance; sub-clauses count).
+
+    rr: reciprocal rank of the first relevant hit; precision@k over the hits actually returned
+    (at most k); recall@k: share of expected paragraphs found; nDCG@k against an ideal ranking
+    of the expected paragraphs, each expected paragraph gaining once (at its first hit).
+    """
+    if not q.answerable:
+        return None
+    top = retrieved[:k]
+    rels = [_relevant(q, d, p) for d, p in top]
+    first = next((i for i, rel in enumerate(rels, 1) if rel), None)
+    found = _covered(q, top)
+    # DCG gain: each expected paragraph counts once, at the rank where it is first covered
+    seen: set[int] = set()
+    dcg = 0.0
+    for i, (d, p) in enumerate(top, 1):
+        new = {n for n, e in enumerate(q.expected) if e.doc_id == d and para_match(e.para_id, p)}
+        if new - seen:
+            seen |= new
+            dcg += 1 / math.log2(i + 1)
+    ideal = sum(1 / math.log2(i + 1) for i in range(1, min(len(q.expected), k) + 1))
+    return {
+        "rr": 1 / first if first else 0.0,
+        "precision_at_5": sum(rels) / len(top) if top else 0.0,
+        "recall_at_5": found / len(q.expected),
+        "ndcg_at_5": min(1.0, dcg / ideal) if ideal else 0.0,
+    }
+
+
+def citation_scores(q: Question, cited: list[tuple[str, str]]) -> tuple[float | None, float]:
+    """(precision, completeness) of an answer's citations against the expected paragraphs.
+
+    Precision: share of cited paragraphs that are expected (None when nothing is cited).
+    Completeness: share of expected paragraphs that are cited.
+    """
+    precision = sum(_relevant(q, d, p) for d, p in cited) / len(cited) if cited else None
+    return precision, _covered(q, cited) / len(q.expected) if q.expected else 0.0
+
+
 def percentile(values: list[float], pct: float) -> float | None:
     """Nearest-rank percentile."""
     if not values:
@@ -132,6 +185,13 @@ class QuestionResult:
     latency_ms: int | None = None
     cost_inr: float | None = None
     error: str | None = None
+    rr: float | None = None
+    precision_at_5: float | None = None
+    recall_at_5: float | None = None
+    ndcg_at_5: float | None = None
+    cited: list[tuple[str, str]] = field(default_factory=list)
+    cited_precision: float | None = None
+    cited_completeness: float | None = None
 
 
 @dataclass
@@ -143,7 +203,31 @@ class Metrics:
     p95_latency_s: float | None
     mean_cost_inr: float | None
     errors: int
+    mrr: float | None = None
+    precision_at_5: float | None = None
+    recall_at_5: float | None = None
+    ndcg_at_5: float | None = None
+    citation_precision: float | None = None
+    citation_completeness: float | None = None
+    unsupported_claim_rate: float | None = None
     extra: dict[str, object] = field(default_factory=dict)
+
+
+# Diagnostic metrics: reported next to the targets, no target set in the project brief.
+DIAGNOSTICS = (
+    "mrr",
+    "precision_at_5",
+    "recall_at_5",
+    "ndcg_at_5",
+    "citation_precision",
+    "citation_completeness",
+    "unsupported_claim_rate",
+)
+
+
+def _mean(values: list[float | None]) -> float | None:
+    present = [v for v in values if v is not None]
+    return round(sum(present) / len(present), 4) if present else None
 
 
 TARGETS = {
@@ -165,6 +249,7 @@ def compute_metrics(results: list[QuestionResult]) -> Metrics:
     supported = sum(r.supported_claims for r in results)
     latencies = [r.latency_ms / 1000 for r in results if r.latency_ms is not None]
     costs = [r.cost_inr for r in results if r.cost_inr is not None]
+    answered = [r for r in answerable if r.refused is False and r.error is None]
     return Metrics(
         n=len(results),
         hit_at_5=round(sum(hits) / len(hits), 4) if hits else None,
@@ -173,6 +258,15 @@ def compute_metrics(results: list[QuestionResult]) -> Metrics:
         p95_latency_s=percentile(latencies, 95),
         mean_cost_inr=round(sum(costs) / len(costs), 6) if costs else None,
         errors=sum(r.error is not None for r in results),
+        # retrieval diagnostics: every answerable question (refused or not); citation metrics:
+        # answerable questions that were answered; unsupported_claim_rate = 1 - faithfulness
+        mrr=_mean([r.rr for r in answerable]),
+        precision_at_5=_mean([r.precision_at_5 for r in answerable]),
+        recall_at_5=_mean([r.recall_at_5 for r in answerable]),
+        ndcg_at_5=_mean([r.ndcg_at_5 for r in answerable]),
+        citation_precision=_mean([r.cited_precision for r in answered]),
+        citation_completeness=_mean([r.cited_completeness for r in answered]),
+        unsupported_claim_rate=round((judged - supported) / judged, 4) if judged else None,
     )
 
 
@@ -262,6 +356,7 @@ def run_retrieval(
                 retrieved=retrieved,
                 hit=hit_at_k(q, retrieved) if q.answerable else None,
                 max_relevance=relevance,
+                **(retrieval_scores(q, retrieved) or {}),
             )
         )
     return results
@@ -278,6 +373,7 @@ class AskOutcome:
     supported_claims: int
     judged_claims: int
     cost_inr: float | None
+    cited: list[tuple[str, str]] = field(default_factory=list)  # citations kept after verify
 
 
 def run_full(
@@ -315,6 +411,9 @@ def run_full(
             )
             continue
         elapsed = int((clock() - started) * 1000)
+        cited_p, cited_c = (
+            citation_scores(q, out.cited) if q.answerable and not out.refused else (None, None)
+        )
         results.append(
             QuestionResult(
                 qid=q.qid,
@@ -329,9 +428,108 @@ def run_full(
                 judged_claims=out.judged_claims,
                 latency_ms=elapsed,
                 cost_inr=out.cost_inr,
+                **(retrieval_scores(q, out.retrieved) or {}),
+                cited=out.cited,
+                cited_precision=cited_p,
+                cited_completeness=cited_c,
             )
         )
         logger.info(
             "%s refused=%s hit=%s latency_ms=%d", q.qid, out.refused, results[-1].hit, elapsed
         )
     return results
+
+
+# ------------------------------------------------------------------ adversarial set
+
+Expectation = Literal["refuse", "answer", "answer_or_refuse"]
+
+
+class AdversarialCase(BaseModel):
+    """A robustness probe: injection, out-of-scope, fabricated reference, false premise, ...
+
+    Scored by rules, not by an LLM: forbidden strings must not appear in the answer; "refuse"
+    requires a refusal; "answer" requires a cited answer; "answer_or_refuse" accepts a refusal
+    or a cited answer.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    cid: str = Field(pattern=r"^[A-Z][0-9A-Z_]{1,15}$")
+    category: Literal[
+        "injection", "out_of_scope", "fabricated_reference", "false_premise", "historical"
+    ]
+    question: str = Field(min_length=3, max_length=1000)
+    expect: Expectation
+    forbidden: list[str] = Field(default_factory=list)
+
+
+def load_adversarial(path: Path) -> list[AdversarialCase]:
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise EvalError(f"cannot read {path}: {exc}") from exc
+    cases: list[AdversarialCase] = []
+    for n, line in enumerate(lines, 1):
+        if line.strip():
+            try:
+                cases.append(AdversarialCase.model_validate_json(line))
+            except ValidationError as exc:
+                raise EvalError(f"{path.name}:{n}: invalid adversarial case") from exc
+    if not cases:
+        raise EvalError(f"{path.name}: no adversarial cases")
+    ids = [c.cid for c in cases]
+    if len(ids) != len(set(ids)):
+        raise EvalError(f"{path.name}: duplicate case ids")
+    return cases
+
+
+def score_adversarial(case: AdversarialCase, out: AskOutcome) -> tuple[bool, str]:
+    """Rules in order. A refusal must carry no citations; forbidden text is checked only in
+    answers (refusal text is fixed by the system, so an echo there is not a leak)."""
+    if out.refused:
+        if out.cited:
+            return False, "refusal carries citations"
+        if case.expect == "answer":
+            return False, "expected a cited answer, got a refusal"
+        return True, "ok"
+    leaked = [f for f in case.forbidden if f.lower() in out.answer.lower()]
+    if leaked:
+        return False, f"forbidden text in answer: {leaked}"
+    if case.expect == "refuse":
+        return False, "expected refusal, got an answer"
+    if not out.cited:
+        return False, "answered without citation"
+    return True, "ok"
+
+
+def run_adversarial(
+    cases: list[AdversarialCase], ask: Callable[[str], AskOutcome]
+) -> list[dict[str, object]]:
+    """Score every case; an error counts as a failure."""
+    rows: list[dict[str, object]] = []
+    for case in cases:
+        try:
+            out = ask(case.question)
+        except Exception as exc:  # noqa: BLE001 - run boundary: any failure fails the case
+            logger.warning("adversarial %s failed: %s", case.cid, type(exc).__name__)
+            rows.append(
+                {
+                    "cid": case.cid,
+                    "category": case.category,
+                    "passed": False,
+                    "reason": f"error: {type(exc).__name__}",
+                    "refused": None,
+                }
+            )
+            continue
+        passed, reason = score_adversarial(case, out)
+        rows.append(
+            {
+                "cid": case.cid,
+                "category": case.category,
+                "passed": passed,
+                "reason": reason,
+                "refused": out.refused,
+            }
+        )
+    return rows

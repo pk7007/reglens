@@ -153,7 +153,7 @@ def test_write_report_and_table(tmp_path) -> None:
     assert "**K01**" in text and "U01" not in text.split("## Leakage")[0].split("failures")[1]
     assert "note one" in text and "dev hash" in text
     table = eval_run.comparison_table({"rrf": (metrics, results)})
-    assert "| rrf | 0 | 2 |" in table
+    assert "| rrf | 0 | not measured | not measured | not measured | not measured | 2 |" in table
 
 
 def test_retrieval_comparison_report(tmp_path) -> None:
@@ -169,7 +169,10 @@ def test_retrieval_comparison_report(tmp_path) -> None:
     out = tmp_path / "cmp.md"
     eval_run.retrieval_comparison_report(index, {"rrf": (metrics, [])}, out, ["chosen: rrf"])
     text = out.read_text(encoding="utf-8")
-    assert "| rrf | 1 | 1 |" in text and "| rrf | KYC §42(1) | 0.700 |" in text
+    assert (
+        "| rrf | 1 | not measured | not measured | not measured | not measured | 1 |" in text
+        and "| rrf | KYC §42(1) | 0.700 |" in text
+    )
     assert "chosen: rrf" in text
 
 
@@ -184,3 +187,17 @@ def test_comparison_notes_reports_parity_verdict() -> None:
     assert any("(tie)" in n for n in tie) and tie[0].endswith("rrf.")
     lower = comparison_notes({"rrf": (m(0.8), []), "ensemble": (m(0.9), [])}, "rrf")
     assert any("ensemble higher" in n for n in lower)
+
+
+def test_comparison_notes_break_hit_ties_with_mrr() -> None:
+    from reglens.eval_run import comparison_notes
+    from reglens.evaluate import Metrics
+
+    def m(mrr: float) -> Metrics:
+        return Metrics(30, 1.0, None, None, None, None, 0, mrr=mrr)
+
+    notes = comparison_notes(
+        {"vector": (m(0.98), []), "rrf": (m(0.88), []), "ensemble": (m(0.92), [])}, "rrf"
+    )
+    assert any("ensemble higher" in n for n in notes)
+    assert any("Best on dev by (hit@5, MRR): vector" in n and "re-calibrated" in n for n in notes)

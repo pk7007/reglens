@@ -1,11 +1,11 @@
 # Retrieval comparison (dev split)
 
-| Mode | hit@5 | n |
-|---|---|---|
-| vector | 1 | 30 |
-| bm25 | 0.88 | 30 |
-| rrf | 1 | 30 |
-| ensemble | 1 | 30 |
+| Mode | hit@5 | MRR | P@5 | R@5 | nDCG@5 | n |
+|---|---|---|---|---|---|---|
+| vector | 1 | 0.98 | 0.256 | 1 | 0.9852 | 30 |
+| bm25 | 0.88 | 0.7867 | 0.2 | 0.88 | 0.8105 | 30 |
+| rrf | 1 | 0.878 | 0.248 | 1 | 0.9084 | 30 |
+| ensemble | 1 | 0.918 | 0.256 | 1 | 0.9379 | 30 |
 
 ## Top 5 for three demo queries
 
@@ -39,5 +39,6 @@
 ## Decision
 
 - Default retrieval mode (config): rrf.
-- Parity: our deterministic RRF hit@5=1 vs LangChain EnsembleRetriever hit@5=1 (tie). RRF stays default unless the ensemble is higher.
-- Dev split only; held-out numbers wait for question approval.
+- Parity: our deterministic RRF hit@5=1 MRR=0.878 vs LangChain EnsembleRetriever hit@5=1 MRR=0.918 (ensemble higher).
+- Best on dev by (hit@5, MRR): vector. Changing the default needs a decision: the refusal threshold was calibrated with the current mode and must be re-calibrated on dev after any switch.
+- Dev split only; held-out numbers wait for the held-out run.
