@@ -229,4 +229,9 @@ pytest -q --cov      # tests + coverage
 ruff check .         # lint
 ruff format .        # format
 pip-audit -r requirements.txt  # dependency audit
+python -m reglens.cli db backup --to backups/reglens.db   # checked copy + manifest
+python -m reglens.cli db verify --from backups/reglens.db
+python -m reglens.cli db restore --from backups/reglens.db  # old files kept in data/pre-restore/
 ```
+
+Backup, verify and restore are described in [docs/RUNBOOK.md](docs/RUNBOOK.md).

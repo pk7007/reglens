@@ -95,7 +95,7 @@ Source: [PRODUCTION_READINESS_AUDIT.md](PRODUCTION_READINESS_AUDIT.md), 2026-12-
 - **Complexity:** M.
 - **Acceptance criteria:** `docker compose up` runs the UI and the worker. Killing the worker mid-run, then restarting, recovers.
 
-## PR-07 Backups are never restored or verified (High)
+## PR-07 Backups are never restored or verified (High) — ADDRESSED in P3: `db backup` (integrity check + manifest), `db verify`, `db restore` (liveness guard, staged swap, old files kept, rollback); corrupt-and-restore test; real DB backup verified and restored into a scratch dir
 - **Current:** `db backup` copies the DB. There is no restore, no `PRAGMA integrity_check`, and no backup of Chroma or raw files.
 - **Proposed solution:**
   - `db backup --verify`: open the copy, run integrity_check, compare row counts.

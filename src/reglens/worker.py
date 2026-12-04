@@ -41,10 +41,28 @@ class WorkerState:
     last_run_id: int | None
     last_status: str
     ticks: int
+    stopped_at: str | None = None  # set on a graceful exit: the worker is no longer live
+
+    @property
+    def stopped(self) -> bool:
+        return self.stopped_at is not None
 
 
 def state_path(settings: Settings) -> Path:
     return settings.monitor_dir / "worker.json"
+
+
+def is_alive(settings: Settings, last_tick: datetime, now: datetime) -> bool:
+    """Whether a worker that last ticked at ``last_tick`` should still be considered running.
+
+    The worker writes its state at the start and end of a run AND after every source, so the
+    longest silent gap is one interval, or one source (deadline + polite delay) during a run.
+    """
+    if last_tick.tzinfo is None:  # written by hand or an old version: read as UTC
+        last_tick = last_tick.replace(tzinfo=UTC)
+    interval = timedelta(seconds=settings.monitor_interval_s)
+    slack = timedelta(seconds=settings.fetch_deadline_s + settings.fetch_delay_s + 60)
+    return now - last_tick <= max(interval, slack) + slack
 
 
 def read_state(settings: Settings) -> WorkerState | None:
@@ -81,8 +99,9 @@ def run_loop(
     tick = once or (lambda beat: _one_run(settings, stop, beat))
     ticks = 0
     last_run: int | None = None
+    last_status = "STARTING"
 
-    def save(status: str) -> None:
+    def save(status: str, *, stopping: bool = False) -> None:
         now = clock()
         _write_state(
             settings,
@@ -94,6 +113,7 @@ def run_loop(
                 last_run_id=last_run,
                 last_status=status,
                 ticks=ticks,
+                stopped_at=now.isoformat() if stopping else None,
             ),
         )
 
@@ -105,10 +125,17 @@ def run_loop(
         ticks += 1
         if run_id is not None:  # keep the last real run across skipped / failed ticks
             last_run = run_id
+        last_status = status
         save(status)
         if max_runs is not None and ticks >= max_runs:
             break
         stop.wait(interval)  # returns early on stop: shutdown is prompt
+    try:
+        save(
+            last_status, stopping=True
+        )  # a clean exit: health and restore stop treating the worker as live
+    except OSError as exc:
+        logger.warning("could not record the worker stop: %s", type(exc).__name__)
     logger.info("monitor worker stopped after %d tick(s)", ticks)
     return ticks
 

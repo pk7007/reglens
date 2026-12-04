@@ -114,6 +114,11 @@ class Settings(BaseSettings):
         return self.data_dir / "monitor"
 
     @property
+    def maintenance_lock(self) -> Path:
+        """Present while a restore runs: monitor runs are refused until it is gone."""
+        return self.data_dir / ".maintenance.lock"
+
+    @property
     def raw_data_dir(self) -> Path:
         return self.data_dir / "raw"
 

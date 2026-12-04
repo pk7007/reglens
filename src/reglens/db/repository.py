@@ -12,10 +12,12 @@ Rules:
 import hashlib
 import json
 import logging
+import os
 import sqlite3
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from importlib import resources
 from pathlib import Path
@@ -160,6 +162,11 @@ def _strip_comments(sql: str) -> str:
 def _migrations() -> list[tuple[int, str, list[str]]]:
     text = resources.files("reglens.db").joinpath("schema.sql").read_text(encoding="utf-8")
     return parse_migrations(text)
+
+
+def latest_migration() -> int:
+    """The highest migration this code knows (the schema version after ``migrate``)."""
+    return _migrations()[-1][0]
 
 
 _CREATE_VERSION_TABLE = (
@@ -1224,15 +1231,131 @@ def list_monitor_checks(conn: sqlite3.Connection, run_id: int) -> list[MonitorCh
 
 
 def backup(conn: sqlite3.Connection, dest: Path) -> None:
-    """Consistent online copy via SQLite's backup API (safe while WAL is active)."""
-    if dest.exists():
+    """Consistent online copy via SQLite's backup API (safe while WAL is active).
+
+    The copy is written to an owner-only ``.<name>.partial`` file created exclusively (never
+    through a symlink), switched to a self-contained rollback journal, then renamed to
+    ``dest``. A failed copy is kept as ``.<name>.failed`` (never deleted), so a retry works.
+    """
+    if dest.is_symlink() or dest.exists():
         raise StorageError(f"backup target already exists: {dest}")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    target = sqlite3.connect(dest)
+    dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    partial = dest.with_name(f".{dest.name}.partial")
     try:
+        fd = os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError as exc:
+        raise StorageError(f"a previous backup left {partial.name}; move it away first") from exc
+    os.close(fd)
+    target: sqlite3.Connection | None = None
+    try:
+        target = sqlite3.connect(partial)
         conn.backup(target)
-    except sqlite3.Error as exc:
-        raise StorageError(f"backup failed: {exc}") from exc
-    finally:
+        # a single self-contained file (no -wal/-shm): it can be copied, hashed and opened
+        # read-only; connect() switches a restored database back to WAL
+        mode = target.execute("PRAGMA journal_mode = DELETE").fetchone()[0]
+        if str(mode).lower() != "delete":
+            raise StorageError(f"backup journal mode is {mode}, not delete")
         target.close()
-    dest.chmod(0o600)  # owner-only on POSIX; on Windows this only clears read-only
+        target = None
+        if dest.is_symlink() or dest.exists():
+            raise StorageError(f"backup target appeared during the backup: {dest}")
+        partial.replace(dest)
+    except (sqlite3.Error, StorageError, OSError) as exc:
+        if target is not None:
+            target.close()
+        if partial.exists():
+            partial.replace(partial.with_name(f".{dest.name}.failed"))
+        if isinstance(exc, StorageError):
+            raise
+        raise StorageError(f"backup failed ({type(exc).__name__})") from exc
+
+
+def _harden(conn: sqlite3.Connection) -> None:
+    """Defensive settings for opening a file that may not be ours (e.g. a backup to restore):
+    schema functions and triggers marked unsafe are not run, corrupt cells are detected."""
+    conn.execute("PRAGMA trusted_schema = OFF")
+    conn.execute("PRAGMA cell_size_check = ON")
+    defensive = getattr(sqlite3, "SQLITE_DBCONFIG_DEFENSIVE", None)
+    if defensive is not None:
+        conn.setconfig(defensive, True)
+
+
+def connect_readonly(path: Path) -> sqlite3.Connection:
+    """Open an existing database file read-only (nothing is created or changed)."""
+    if not path.is_file():
+        raise StorageError(f"no database file at {path.name}")
+    try:
+        conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+        _harden(conn)
+    except sqlite3.Error as exc:
+        raise StorageError(f"cannot open {path.name} read-only ({type(exc).__name__})") from exc
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def probe_exclusive(path: Path, timeout_s: float = 2.0) -> str:
+    """Whether another process is using the database: "free", "busy" (an open write or
+    exclusive transaction holds it) or "unreadable" (not a database / corrupt)."""
+    try:
+        conn = sqlite3.connect(path, timeout=timeout_s, autocommit=True)
+    except sqlite3.Error:
+        return "unreadable"
+    try:
+        conn.execute("BEGIN EXCLUSIVE")
+        conn.execute("ROLLBACK")
+        return "free"
+    except sqlite3.OperationalError as exc:
+        text = str(exc).lower()
+        return "busy" if "locked" in text or "busy" in text else "unreadable"
+    except sqlite3.DatabaseError:
+        return "unreadable"
+    finally:
+        conn.close()
+
+
+@dataclass(frozen=True)
+class DbSummary:
+    schema_version: int
+    integrity: str  # "ok" or SQLite's first problem
+    counts: dict[str, int]
+
+
+_EXISTING_TABLES = "SELECT name FROM sqlite_master WHERE type = 'table'"
+_SCHEMA_OBJECTS = (
+    "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index', 'trigger', 'view')"
+    " AND name NOT LIKE 'sqlite_%'"
+)
+
+
+def schema_objects(conn: sqlite3.Connection) -> set[tuple[str, str]]:
+    """(type, name) of every table, index, trigger and view (SQLite internals excluded)."""
+    return {(str(r[0]), str(r[1])) for r in _all(conn, _SCHEMA_OBJECTS)}
+
+
+def expected_schema_objects(version: int) -> set[tuple[str, str]]:
+    """The objects a database migrated by this code to ``version`` has."""
+    conn = connect(":memory:")
+    try:
+        migrate(conn, target=version)
+        return schema_objects(conn)
+    finally:
+        conn.close()
+
+
+def summarize(conn: sqlite3.Connection) -> DbSummary:
+    """Full integrity check, schema version and row counts of every known table present."""
+    integrity = _one(conn, "PRAGMA integrity_check")
+    present = {str(r[0]) for r in _all(conn, _EXISTING_TABLES)}
+    counts = {t: count_rows(conn, t) for t in TABLES if t in present}
+    return DbSummary(schema_version(conn), str(integrity[0]) if integrity else "no result", counts)
+
+
+def live_monitor_run(conn: sqlite3.Connection, *, now: datetime, within: timedelta) -> int | None:
+    """A RUNNING monitor run seen (heartbeat, else start) within ``within`` of ``now``."""
+    if "monitor_runs" not in {str(r[0]) for r in _all(conn, _EXISTING_TABLES)}:
+        return None
+    for row in _all(conn, _RUNNING):
+        seen = datetime.fromisoformat(row["seen"])
+        if now - seen <= within:
+            return int(row["run_id"])
+    return None

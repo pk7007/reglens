@@ -32,8 +32,14 @@ def build_parser() -> argparse.ArgumentParser:
     parse = sub.add_parser("parse", help="parse data/raw into data/processed/<doc_id>.jsonl")
     parse.add_argument("--doc", action="append", dest="docs", help="doc_id (repeatable)")
     db = sub.add_parser("db", help="SQLite audit store (data/reglens.db)")
-    db.add_argument("action", choices=["migrate", "status", "show", "load", "backup"])
+    db.add_argument(
+        "action", choices=["migrate", "status", "show", "load", "backup", "verify", "restore"]
+    )
     db.add_argument("--to", type=Path, help="backup file path (backup)")
+    db.add_argument("--from", dest="src", type=Path, help="backup file (verify, restore)")
+    db.add_argument(
+        "--force", action="store_true", help="restore even if the worker or a run looks live"
+    )
     db.add_argument("--last", type=int, default=5, help="rows to show (show)")
     sub.add_parser("index", help="chunk data/processed and build data/index (Chroma + BM25)")
     search = sub.add_parser("search", help="retrieve the top paragraphs for a query")
@@ -88,6 +94,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _cmd_db(args: argparse.Namespace, settings: Settings) -> int:
     from reglens.db import repository as repo
 
+    if args.action in ("backup", "verify", "restore"):
+        return _cmd_backup(args, settings)
     if args.action in ("status", "show") and not settings.db_path.is_file():
         logger.info("no database at %s (run: reglens db migrate)", settings.db_path)
         return 0
@@ -98,12 +106,6 @@ def _cmd_db(args: argparse.Namespace, settings: Settings) -> int:
             logger.info(
                 "migrations applied: %d; schema version %d", applied, repo.schema_version(conn)
             )
-            return 0
-        if args.action == "backup":
-            if args.to is None:
-                raise ValueError("--to is required for backup")
-            repo.backup(conn, args.to)
-            logger.info("backup written to %s", args.to)
             return 0
         if args.action == "load":
             return _load_versions(conn, settings)
@@ -146,6 +148,42 @@ def _cmd_db(args: argparse.Namespace, settings: Settings) -> int:
         return 0
     finally:
         conn.close()
+
+
+def _cmd_backup(args: argparse.Namespace, settings: Settings) -> int:
+    """db backup --to | db verify --from | db restore --from [--force]."""
+    from reglens import backup
+
+    if args.action == "backup":
+        if args.to is None:
+            raise ValueError("--to is required for backup")
+        check = backup.create_backup(settings, args.to)
+    else:
+        if args.src is None:
+            raise ValueError(f"--from is required for {args.action}")
+        if args.action == "restore":
+            result = backup.restore_backup(settings, args.src, force=args.force)
+            logger.info(
+                "restored %s; next: `reglens db migrate` (if older), `reglens health`",
+                result.restored_from.name,
+            )
+            return 0
+        check = backup.verify_backup(args.src)
+    if check.summary is not None:
+        logger.info(
+            "%s: schema %d, integrity %r, rows %s",
+            check.path.name,
+            check.summary.schema_version,
+            check.summary.integrity[:80],
+            check.summary.counts,
+        )
+    for problem in check.problems:
+        logger.error("%s: %s", check.path.name, problem)
+    if check.ok:
+        logger.info(
+            "%s verified (manifest %s)", check.path.name, backup.manifest_path(check.path).name
+        )
+    return 0 if check.ok else 1
 
 
 PROVENANCE_SCHEMA = 3  # migration that added per-document provenance (fetch log, parse reports)

@@ -15,7 +15,7 @@ from typing import Literal
 from reglens.config import Settings
 from reglens.db import repository as repo
 from reglens.errors import StorageError
-from reglens.worker import read_state
+from reglens.worker import is_alive, read_state
 
 logger = logging.getLogger(__name__)
 
@@ -152,17 +152,18 @@ def _worker(
     except ValueError:
         report.add("worker", "fail" if required else "warn", "unreadable last tick")
         return
-    # the worker writes its state at the start and end of a run AND after every source, so the
-    # longest silent gap is one interval, or one source (deadline + polite delay) during a run
-    slack = timedelta(seconds=settings.fetch_deadline_s + settings.fetch_delay_s + 60)
-    alive = now - tick <= max(interval, slack) + slack
+    if tick.tzinfo is None:
+        tick = tick.replace(tzinfo=UTC)
+    alive = not state.stopped and is_alive(settings, tick, now)
     level: Level = "ok" if alive else ("fail" if required else "warn")
     if alive and state.last_status.startswith("ERROR"):
         level = "warn"  # alive, but its last run failed
     report.add(
         "worker",
         level,
-        f"pid {state.pid}, last tick {_age(now, tick)} ({state.last_status}),"
+        f"pid {state.pid}, stopped {(state.stopped_at or '')[:16]} (last run {state.last_status})"
+        if state.stopped
+        else f"pid {state.pid}, last tick {_age(now, tick)} ({state.last_status}),"
         f" next run {state.next_run_at[:16]}",
     )
 

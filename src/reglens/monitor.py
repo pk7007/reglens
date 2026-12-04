@@ -28,7 +28,7 @@ from reglens.archive import archive_bytes, relative_archive_path
 from reglens.config import Settings
 from reglens.db import repository as repo
 from reglens.db.records import CheckOutcome, MonitorCheckRow, MonitorRunRow, MonitorStatus
-from reglens.errors import FetchError, StorageError
+from reglens.errors import FetchError, MonitorBusyError, StorageError
 from reglens.fetch import Got, conditional_get, make_client, validate_content
 from reglens.models import SourceDoc
 from reglens.sources import load_sources
@@ -189,6 +189,8 @@ def run_monitor(
         if unknown:
             raise ValueError(f"unknown doc_id(s): {sorted(unknown)}")
         docs = [d for d in docs if d.doc_id in wanted]
+    if settings.maintenance_lock.exists():
+        raise MonitorBusyError("maintenance in progress (database restore); run skipped")
     started = clock()
     run_id = repo.start_monitor_run(
         conn, trigger, stale_after=timedelta(seconds=settings.monitor_stale_after_s), now=started
