@@ -11,7 +11,7 @@ git pull; .venv\Scripts\Activate.ps1; pytest -q
 or recreate it from `.env.example`, then run fetch, parse, db migrate, db load, index.
 
 ## Open items (in order)
-1. APPROVED by user 2026-12-03 (eval/qa.jsonl as committed). Run once:
+1. APPROVED by user 2026-12-03 (eval/qa.jsonl as committed). First attempt 2026-12-03 stopped on the Gemini free-tier DAILY embed quota (1000 requests/day, gemini-embedding-2) before any report; no held-out results were produced. Retry after the quota resets. Run once:
    `python -m reglens.cli eval --stage full --split heldout --approved-heldout` -> eval/qa_report.md (P5.1, P5.3). Never tune after.
 2. You: older RBI versions + 15-20 labels in `eval/changes.jsonl` (eval/CHANGES_LABELLING.md) -> build P6.3/P6.4.
 3. DONE: GitHub Actions run 47093727666 (73a69e6): test + docker jobs green; P7.3 ticked.

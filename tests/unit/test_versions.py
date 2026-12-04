@@ -69,7 +69,8 @@ def test_versions_as_of_and_current(env) -> None:
         versions.paragraphs_as_of(conn, settings, "KYC", date(2000, 1, 1))
 
 
-def test_register_is_idempotent(env) -> None:
+def test_register_is_idempotent(env, caplog) -> None:
+    caplog.set_level("INFO")
     settings, conn = env
     a = versions.register_version(
         conn, settings, DOC, OLD, version_date=V1, content_sha256="a" * 64
@@ -78,6 +79,7 @@ def test_register_is_idempotent(env) -> None:
         conn, settings, DOC, OLD, version_date=V1, content_sha256="a" * 64
     )
     assert a == b and repo.count_rows(conn, "paragraphs") == 2
+    assert "already stored" in caplog.text
 
 
 def test_diff_between_dates(env) -> None:

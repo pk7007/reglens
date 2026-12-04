@@ -64,7 +64,8 @@ def register_version(
     path.parent.mkdir(parents=True, exist_ok=True)
     write_jsonl(paragraphs, path)
     repo.mark_latest_current(conn, doc.doc_id)
-    logger.info("version %s %s registered (id=%d)", doc.doc_id, version_date, version_id)
+    state = "already stored" if content_sha256 in known else "registered"
+    logger.info("version %s %s %s (id=%d)", doc.doc_id, version_date, state, version_id)
     return version_id
 
 

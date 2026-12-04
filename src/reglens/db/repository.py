@@ -629,3 +629,4 @@ def backup(conn: sqlite3.Connection, dest: Path) -> None:
         raise StorageError(f"backup failed: {exc}") from exc
     finally:
         target.close()
+    dest.chmod(0o600)  # owner-only on POSIX; on Windows this only clears read-only

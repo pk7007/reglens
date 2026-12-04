@@ -5,7 +5,7 @@ Run: streamlit run src/reglens/ui.py
 
 import logging
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from reglens.align import Para, align, changes_only
 from reglens.config import Settings, get_settings
@@ -129,7 +129,7 @@ def changes_tab(settings: Settings) -> None:
     conn = repo.connect(settings.db_path)
     try:
         if mode == "two stored versions":
-            old = st.date_input("Old version as of", value=date(2024, 1, 1))
+            old = st.date_input("Old version as of", value=date.today() - timedelta(days=730))
             new = st.date_input("New version as of", value=date.today())
             if st.button("Compare versions"):
                 try:

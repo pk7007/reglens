@@ -57,7 +57,8 @@ git add -A; git commit -m "<type>(<task-id>): <summary>"; git push
 Check CI: https://github.com/pk7007/reglens/actions (green = passed).
 
 ## If something breaks
-- `429` / quota errors: wait a minute and rerun; embeddings resume from cache.
+- `429` per-minute errors: wait a minute and rerun; embeddings resume from cache.
+- `429` "requests per day" (free tier, 1000 embeds/day): wait for the reset time in the message (next day), then rerun.
 - `UnicodeEncodeError` in the console: `$env:PYTHONIOENCODING="utf-8"`.
 - "index not ready": run `python -m reglens.cli index`.
 - UI: `streamlit run src/reglens/ui.py` then open http://localhost:8501.

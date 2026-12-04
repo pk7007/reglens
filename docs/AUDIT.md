@@ -24,11 +24,11 @@ hit@5 1.00 (met), refusal accuracy 1.00 (met), faithfulness 0.97 (met), p95 late
 3. **Medium:** refusal margin is thin on dev (0.674 unanswerable vs 0.699 answerable); held-out will tell.
 4. **Medium:** Docker image build and GitHub CI green unverified locally.
 5. **Low:** retries can multiply (tenacity x SDK `max_retries`); bounded by timeouts.
-6. **Low:** CI actions pinned by tag, not commit SHA.
-7. **Low:** `db backup` destination inherits default file permissions.
+6. **Low, fixed:** CI actions now pinned by commit SHA (checkout v4, setup-python v5).
+7. **Low, fixed:** `db backup` sets the file to 0600 (owner-only on POSIX).
 8. **Low:** missing type hints in `ui.py`, `eval_run.py`, `cli.py` helpers.
-9. **Low:** UI default "old version" date is hardcoded (2024-01-01).
-10. **Low:** `db load` logs "registered" even when the version already exists (behaviour is idempotent; row counts unchanged on rerun).
+9. **Low, fixed:** UI default "old version" date is now today minus two years.
+10. **Low, fixed:** `db load` logs "already stored" on rerun (test added).
 
 Earlier High findings (stale vectors, verifier fail-open, calibration margin, D2 error masking) were
 fixed with tests; see the Progress Log in ROADMAP.md.
