@@ -108,3 +108,60 @@ CREATE INDEX change_records_doc ON change_records (doc_id);
 ALTER TABLE queries ADD COLUMN status TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok', 'error'));
 ALTER TABLE queries ADD COLUMN error_type TEXT;
 CREATE INDEX eval_runs_started_at ON eval_runs (started_at);
+
+-- migration: 3 provenance
+-- Additive only: existing rows keep NULL in the new columns until `reglens db load` backfills them.
+-- publication_date = the version's issue / "updated as on" date; effective_date only from explicit
+-- source text or the user-confirmed registry, never inferred.
+ALTER TABLE documents ADD COLUMN doc_type TEXT CHECK (doc_type IS NULL OR doc_type IN
+    ('master_direction', 'master_circular', 'circular', 'notification'));
+ALTER TABLE documents ADD COLUMN ref TEXT;
+ALTER TABLE document_versions ADD COLUMN publication_date TEXT;
+ALTER TABLE document_versions ADD COLUMN effective_date TEXT;
+ALTER TABLE document_versions ADD COLUMN source_url TEXT;
+ALTER TABLE document_versions ADD COLUMN loaded_at TEXT;
+ALTER TABLE paragraphs ADD COLUMN text TEXT;
+
+-- Amendment footnotes as stated in the source (instrument and dates copied, not inferred).
+CREATE TABLE paragraph_amendments (
+    amendment_pk    INTEGER PRIMARY KEY AUTOINCREMENT,
+    para_pk         INTEGER NOT NULL REFERENCES paragraphs (para_pk),
+    footnote_id     TEXT NOT NULL,
+    action          TEXT NOT NULL CHECK (action IN
+                        ('inserted', 'substituted', 'deleted', 'amended', 'renumbered', 'other')),
+    instrument      TEXT,
+    instrument_date TEXT,
+    effective_date  TEXT,
+    footnote_text   TEXT NOT NULL,
+    UNIQUE (para_pk, footnote_id)
+);
+
+-- One row per fetch attempt (no FK: a document can be fetched before it is loaded).
+CREATE TABLE fetch_log (
+    fetch_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id          TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    fetched_at      TEXT NOT NULL,
+    status          TEXT NOT NULL CHECK (status IN ('new', 'changed', 'unchanged', 'failed')),
+    sha256          TEXT CHECK (sha256 IS NULL OR length(sha256) = 64),
+    size_bytes      INTEGER,
+    error           TEXT,
+    CHECK ((status = 'failed') = (error IS NOT NULL))
+);
+
+CREATE INDEX fetch_log_doc ON fetch_log (doc_id, fetched_at);
+
+CREATE TABLE parse_reports (
+    report_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id          TEXT NOT NULL,
+    content_sha256  TEXT CHECK (content_sha256 IS NULL OR length(content_sha256) = 64),
+    parsed_at       TEXT NOT NULL,
+    paragraphs      INTEGER NOT NULL,
+    empty           INTEGER NOT NULL,
+    unparsed        INTEGER NOT NULL,
+    duplicate_ids   INTEGER NOT NULL,
+    unresolved_refs INTEGER NOT NULL,
+    report_json     TEXT NOT NULL CHECK (json_valid(report_json))
+);
+
+CREATE INDEX parse_reports_doc ON parse_reports (doc_id, parsed_at);

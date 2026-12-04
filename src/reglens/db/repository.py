@@ -21,11 +21,14 @@ from importlib import resources
 from pathlib import Path
 
 from reglens.db.records import (
+    AmendmentRow,
     ChangeRecordRow,
     CitationRow,
     DocumentRow,
     EvalRunRow,
+    FetchLogRow,
     ParagraphRow,
+    ParseReportRow,
     QueryRow,
     VersionRow,
 )
@@ -173,8 +176,8 @@ def schema_version(conn: sqlite3.Connection) -> int:
         return int(conn.execute(_MAX_VERSION).fetchone()[0])
 
 
-def migrate(conn: sqlite3.Connection) -> int:
-    """Apply pending migrations; returns how many were applied (0 when up to date).
+def migrate(conn: sqlite3.Connection, target: int | None = None) -> int:
+    """Apply pending migrations (up to ``target`` if given); returns how many were applied.
 
     The applied version is re-read inside each migration's transaction, so two processes
     migrating at once cannot both apply the same step.
@@ -183,6 +186,8 @@ def migrate(conn: sqlite3.Connection) -> int:
         conn.execute(_CREATE_VERSION_TABLE)
     applied = 0
     for number, name, statements in _migrations():
+        if target is not None and number > target:
+            break
         with transaction(conn):
             if int(conn.execute(_MAX_VERSION).fetchone()[0]) >= number:
                 continue
@@ -226,6 +231,9 @@ _COUNT_SQL = {
     "query_citations": "SELECT COUNT(*) FROM query_citations",
     "eval_runs": "SELECT COUNT(*) FROM eval_runs",
     "change_records": "SELECT COUNT(*) FROM change_records",
+    "paragraph_amendments": "SELECT COUNT(*) FROM paragraph_amendments",
+    "fetch_log": "SELECT COUNT(*) FROM fetch_log",
+    "parse_reports": "SELECT COUNT(*) FROM parse_reports",
 }
 
 
@@ -245,12 +253,14 @@ def count_rows(conn: sqlite3.Connection, table: str) -> int:
 
 _UPSERT_DOCUMENT = """
 INSERT INTO documents
-    (doc_id, title, source_url, format, issue_date, last_amended, content_sha256, ingested_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    (doc_id, title, source_url, format, issue_date, last_amended, content_sha256, ingested_at,
+     doc_type, ref)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (doc_id) DO UPDATE SET
     title = excluded.title, source_url = excluded.source_url, format = excluded.format,
     issue_date = excluded.issue_date, last_amended = excluded.last_amended,
-    content_sha256 = excluded.content_sha256, ingested_at = excluded.ingested_at
+    content_sha256 = excluded.content_sha256, ingested_at = excluded.ingested_at,
+    doc_type = excluded.doc_type, ref = excluded.ref
 """
 _GET_DOCUMENT = "SELECT * FROM documents WHERE doc_id = ?"
 
@@ -268,6 +278,8 @@ def upsert_document(conn: sqlite3.Connection, doc: DocumentRow) -> None:
                 doc.last_amended.isoformat(),
                 doc.content_sha256,
                 _iso_utc(doc.ingested_at),
+                doc.doc_type,
+                doc.ref,
             ),
         )
 
@@ -285,6 +297,8 @@ def get_document(conn: sqlite3.Connection, doc_id: str) -> DocumentRow | None:
         last_amended=date.fromisoformat(row["last_amended"]),
         content_sha256=row["content_sha256"],
         ingested_at=datetime.fromisoformat(row["ingested_at"]),
+        doc_type=row["doc_type"],
+        ref=row["ref"],
     )
 
 
@@ -292,8 +306,17 @@ _FIND_VERSION = "SELECT version_id FROM document_versions WHERE doc_id = ? AND c
 _CLEAR_CURRENT = "UPDATE document_versions SET is_current = 0 WHERE doc_id = ? AND is_current = 1"
 _SET_CURRENT = "UPDATE document_versions SET is_current = 1 WHERE version_id = ?"
 _INSERT_VERSION = """
-INSERT INTO document_versions (doc_id, version_date, content_sha256, is_current)
-VALUES (?, ?, ?, 1)
+INSERT INTO document_versions (doc_id, version_date, content_sha256, is_current,
+    publication_date, effective_date, source_url, loaded_at)
+VALUES (?, ?, ?, 1, ?, ?, ?, ?)
+"""
+# Fill provenance on versions loaded before migration 3; never overwrite a stored value.
+_FILL_VERSION = """
+UPDATE document_versions SET
+    publication_date = COALESCE(publication_date, ?),
+    effective_date = COALESCE(effective_date, ?),
+    source_url = COALESCE(source_url, ?)
+WHERE version_id = ?
 """
 _CURRENT_VERSION = "SELECT * FROM document_versions WHERE doc_id = ? AND is_current = 1"
 _LIST_VERSIONS = "SELECT * FROM document_versions WHERE doc_id = ? ORDER BY version_id"
@@ -307,20 +330,41 @@ ORDER BY version_date DESC, version_id DESC LIMIT 1
 """
 
 
+def _iso(value: date | None) -> str | None:
+    return value.isoformat() if value else None
+
+
 def add_document_version(
-    conn: sqlite3.Connection, doc_id: str, version_date: date, content_sha256: str
+    conn: sqlite3.Connection,
+    doc_id: str,
+    version_date: date,
+    content_sha256: str,
+    *,
+    publication_date: date | None = None,
+    effective_date: date | None = None,
+    source_url: str | None = None,
 ) -> int:
-    """Record a version and make it current. Re-adding a known hash returns its existing id."""
+    """Record a version and make it current. Re-adding a known hash returns its existing id
+    (and fills provenance fields that are still NULL)."""
+    provenance = (_iso(publication_date), _iso(effective_date), source_url)
     with transaction(conn):
         existing = _one(conn, _FIND_VERSION, (doc_id, content_sha256))
         conn.execute(_CLEAR_CURRENT, (doc_id,))
         if existing is not None:
             version_id = int(existing[0])
             conn.execute(_SET_CURRENT, (version_id,))
+            conn.execute(_FILL_VERSION, (*provenance, version_id))
         else:
-            cur = conn.execute(_INSERT_VERSION, (doc_id, version_date.isoformat(), content_sha256))
+            cur = conn.execute(
+                _INSERT_VERSION,
+                (doc_id, version_date.isoformat(), content_sha256, *provenance, _utc_now()),
+            )
             version_id = _rowid(cur)
     return version_id
+
+
+def _date_or_none(value: str | None) -> date | None:
+    return date.fromisoformat(value) if value else None
 
 
 def _version(row: sqlite3.Row) -> VersionRow:
@@ -330,6 +374,10 @@ def _version(row: sqlite3.Row) -> VersionRow:
         version_date=date.fromisoformat(row["version_date"]),
         content_sha256=row["content_sha256"],
         is_current=bool(row["is_current"]),
+        publication_date=_date_or_none(row["publication_date"]),
+        effective_date=_date_or_none(row["effective_date"]),
+        source_url=row["source_url"],
+        loaded_at=datetime.fromisoformat(row["loaded_at"]) if row["loaded_at"] else None,
     )
 
 
@@ -362,8 +410,21 @@ def mark_latest_current(conn: sqlite3.Connection, doc_id: str) -> int | None:
 # ------------------------------------------------------------------ paragraphs
 
 _INSERT_PARAGRAPH = """
-INSERT INTO paragraphs (doc_id, version_id, para_id, heading_path, text_sha256, source_url)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO paragraphs (doc_id, version_id, para_id, heading_path, text_sha256, source_url, text)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+"""
+_FIND_PARAGRAPH = (
+    "SELECT para_pk, text, text_sha256 FROM paragraphs WHERE version_id = ? AND para_id = ?"
+)
+_FILL_TEXT = "UPDATE paragraphs SET text = ? WHERE para_pk = ? AND text IS NULL AND text_sha256 = ?"
+_INSERT_AMENDMENT = """
+INSERT OR IGNORE INTO paragraph_amendments
+    (para_pk, footnote_id, action, instrument, instrument_date, effective_date, footnote_text)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+"""
+_LIST_AMENDMENTS = """
+SELECT p.para_id, a.* FROM paragraph_amendments a JOIN paragraphs p USING (para_pk)
+WHERE p.version_id = ? ORDER BY p.para_pk, a.amendment_pk
 """
 _LIST_PARAGRAPHS = "SELECT * FROM paragraphs WHERE version_id = ? ORDER BY para_pk"
 
@@ -372,24 +433,81 @@ def text_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _insert_amendments(conn: sqlite3.Connection, para_pk: int, p: Paragraph) -> int:
+    """Insert a paragraph's amendment footnotes; returns how many were skipped as already stored
+    (same paragraph and footnote id)."""
+    skipped = 0
+    for a in p.amendment_refs:
+        cur = conn.execute(
+            _INSERT_AMENDMENT,
+            (
+                para_pk,
+                a.footnote_id,
+                a.action,
+                a.instrument,
+                _iso(a.instrument_date),
+                _iso(a.effective_date),
+                a.text,
+            ),
+        )
+        skipped += cur.rowcount == 0
+    return skipped
+
+
 def insert_paragraphs(
+    conn: sqlite3.Connection,
+    version_id: int,
+    paragraphs: Sequence[Paragraph],
+    *,
+    store_text: bool = True,
+) -> int:
+    """Insert all paragraphs of one version (text and amendment footnotes) atomically."""
+    with transaction(conn):
+        for p in paragraphs:
+            cur = conn.execute(
+                _INSERT_PARAGRAPH,
+                (
+                    p.doc_id,
+                    version_id,
+                    p.para_id,
+                    json.dumps(p.heading_path, ensure_ascii=False),
+                    text_sha256(p.text),
+                    p.source_url,
+                    p.text if store_text else None,
+                ),
+            )
+            if store_text and _insert_amendments(conn, _rowid(cur), p):
+                logger.warning(
+                    "%s §%s: repeated amendment footnote id; kept the first", p.doc_id, p.para_id
+                )
+    return len(paragraphs)
+
+
+def backfill_paragraphs(
     conn: sqlite3.Connection, version_id: int, paragraphs: Sequence[Paragraph]
 ) -> int:
-    """Insert all paragraphs of one version atomically; returns the number inserted."""
-    rows = [
-        (
-            p.doc_id,
-            version_id,
-            p.para_id,
-            json.dumps(p.heading_path, ensure_ascii=False),
-            text_sha256(p.text),
-            p.source_url,
-        )
-        for p in paragraphs
-    ]
+    """Fill text and amendments of rows stored before migration 3. Only rows whose stored
+    text hash matches are filled, so a snapshot can never rewrite a different version's text.
+    Returns how many paragraph texts were filled."""
+    filled = 0
     with transaction(conn):
-        conn.executemany(_INSERT_PARAGRAPH, rows)
-    return len(rows)
+        for p in paragraphs:
+            row = conn.execute(_FIND_PARAGRAPH, (version_id, p.para_id)).fetchone()
+            if row is None:
+                continue
+            if row["text_sha256"] != text_sha256(p.text):
+                logger.warning(
+                    "%s §%s: snapshot text differs from stored hash; not filled",
+                    p.doc_id,
+                    p.para_id,
+                )
+                continue
+            para_pk = int(row["para_pk"])
+            if row["text"] is None:
+                cur = conn.execute(_FILL_TEXT, (p.text, para_pk, text_sha256(p.text)))
+                filled += cur.rowcount
+            _insert_amendments(conn, para_pk, p)
+    return filled
 
 
 def list_paragraphs(conn: sqlite3.Connection, version_id: int) -> list[ParagraphRow]:
@@ -402,9 +520,129 @@ def list_paragraphs(conn: sqlite3.Connection, version_id: int) -> list[Paragraph
             heading_path=json.loads(r["heading_path"]),
             text_sha256=r["text_sha256"],
             source_url=r["source_url"],
+            text=r["text"],
         )
         for r in _all(conn, _LIST_PARAGRAPHS, (version_id,))
     ]
+
+
+def list_amendments(conn: sqlite3.Connection, version_id: int) -> list[AmendmentRow]:
+    return [
+        AmendmentRow(
+            para_id=r["para_id"],
+            footnote_id=r["footnote_id"],
+            action=r["action"],
+            instrument=r["instrument"],
+            instrument_date=_date_or_none(r["instrument_date"]),
+            effective_date=_date_or_none(r["effective_date"]),
+            footnote_text=r["footnote_text"],
+        )
+        for r in _all(conn, _LIST_AMENDMENTS, (version_id,))
+    ]
+
+
+# ------------------------------------------------------------------ fetch log and parse reports
+
+_INSERT_FETCH = """
+INSERT INTO fetch_log (doc_id, url, fetched_at, status, sha256, size_bytes, error)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+"""
+_LATEST_FETCH = (
+    "SELECT * FROM fetch_log WHERE doc_id = ? ORDER BY fetched_at DESC, fetch_id DESC LIMIT 1"
+)
+_LATEST_FETCH_STATUS = """
+SELECT * FROM fetch_log WHERE doc_id = ? AND status = ?
+ORDER BY fetched_at DESC, fetch_id DESC LIMIT 1
+"""
+_INSERT_PARSE_REPORT = """
+INSERT INTO parse_reports (doc_id, content_sha256, parsed_at, paragraphs, empty, unparsed,
+    duplicate_ids, unresolved_refs, report_json)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+_LATEST_PARSE_REPORT = """
+SELECT * FROM parse_reports WHERE doc_id = ? ORDER BY parsed_at DESC, report_id DESC LIMIT 1
+"""
+
+
+def insert_fetch_log(conn: sqlite3.Connection, row: FetchLogRow) -> int:
+    with transaction(conn):
+        cur = conn.execute(
+            _INSERT_FETCH,
+            (
+                row.doc_id,
+                row.url,
+                _iso_utc(row.fetched_at),
+                row.status,
+                row.sha256,
+                row.size_bytes,
+                row.error,
+            ),
+        )
+    return _rowid(cur)
+
+
+def latest_fetch(
+    conn: sqlite3.Connection, doc_id: str, status: str | None = None
+) -> FetchLogRow | None:
+    """Latest fetch attempt for a document (optionally only attempts with ``status``)."""
+    if status is None:
+        row = _one(conn, _LATEST_FETCH, (doc_id,))
+    else:
+        row = _one(conn, _LATEST_FETCH_STATUS, (doc_id, status))
+    if row is None:
+        return None
+    return FetchLogRow(
+        doc_id=row["doc_id"],
+        url=row["url"],
+        fetched_at=datetime.fromisoformat(row["fetched_at"]),
+        status=row["status"],
+        sha256=row["sha256"],
+        size_bytes=row["size_bytes"],
+        error=row["error"],
+    )
+
+
+_FETCHED_DOCS = "SELECT DISTINCT doc_id FROM fetch_log ORDER BY doc_id"
+
+
+def fetched_doc_ids(conn: sqlite3.Connection) -> list[str]:
+    return [r[0] for r in _all(conn, _FETCHED_DOCS)]
+
+
+def insert_parse_report(conn: sqlite3.Connection, row: ParseReportRow) -> int:
+    with transaction(conn):
+        cur = conn.execute(
+            _INSERT_PARSE_REPORT,
+            (
+                row.doc_id,
+                row.content_sha256,
+                _iso_utc(row.parsed_at),
+                row.paragraphs,
+                row.empty,
+                row.unparsed,
+                row.duplicate_ids,
+                row.unresolved_refs,
+                json.dumps(row.report, ensure_ascii=False, sort_keys=True),
+            ),
+        )
+    return _rowid(cur)
+
+
+def latest_parse_report(conn: sqlite3.Connection, doc_id: str) -> ParseReportRow | None:
+    row = _one(conn, _LATEST_PARSE_REPORT, (doc_id,))
+    if row is None:
+        return None
+    return ParseReportRow(
+        doc_id=row["doc_id"],
+        content_sha256=row["content_sha256"],
+        parsed_at=datetime.fromisoformat(row["parsed_at"]),
+        paragraphs=row["paragraphs"],
+        empty=row["empty"],
+        unparsed=row["unparsed"],
+        duplicate_ids=row["duplicate_ids"],
+        unresolved_refs=row["unresolved_refs"],
+        report=json.loads(row["report_json"]),
+    )
 
 
 # ------------------------------------------------------------------ queries (audit log)

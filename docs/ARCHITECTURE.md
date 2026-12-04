@@ -48,7 +48,7 @@ flowchart LR
 | Chunks | `data/index/chunks.jsonl` | BM25 and Chroma built from the same list |
 | Vectors | `data/index/chroma/` | Embedded Chroma, cosine space |
 | Embedding cache | `data/cache/embeddings/` | Unchanged text is never re-embedded |
-| Documents, versions, paragraph hashes, queries, citations, eval runs, change records | `data/reglens.db` | Relational, auditable, migrations in `db/schema.sql` |
+| Documents, versions (publication / effective date, source URL), paragraph text and hashes, amendment footnotes, fetch log, parse reports, queries, citations, eval runs, change records | `data/reglens.db` | Relational, auditable, migrations in `db/schema.sql` |
 
 ## Interfaces
 CLI (`reglens fetch | parse | index | search | ask | verify | eval | diff | db`) and the Streamlit UI

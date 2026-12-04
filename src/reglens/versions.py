@@ -1,7 +1,8 @@
 """Version store: several versions per document, queryable as of a date.
 
-SQLite (through the repository) holds documents, versions and paragraph hashes; the paragraph
-text of each version is kept as a JSONL snapshot under data/processed/versions/<doc_id>/.
+SQLite (through the repository) holds documents, versions (with publication / effective date and
+source URL), paragraph text and hashes, and amendment footnotes; a JSONL snapshot of each version
+is also kept under data/processed/versions/<doc_id>/.
 """
 
 import logging
@@ -50,16 +51,30 @@ def register_version(
             last_amended=doc.last_amended,
             content_sha256=content_sha256,
             ingested_at=datetime.now(UTC),
+            doc_type=doc.doc_type,
+            ref=doc.ref,
         ),
     )
     known = {v.content_sha256: v.version_id for v in repo.list_versions(conn, doc.doc_id)}
-    version_id = repo.add_document_version(conn, doc.doc_id, version_date, content_sha256)
+    version_id = repo.add_document_version(
+        conn,
+        doc.doc_id,
+        version_date,
+        content_sha256,
+        publication_date=version_date,
+        effective_date=doc.effective_date,  # registry value only; NULL when not stated
+        source_url=str(doc.url),
+    )
+    first: dict[str, Paragraph] = {}
+    for p in paragraphs:
+        first.setdefault(p.para_id, p)
+    unique = list(first.values())
     if content_sha256 not in known:
-        first: dict[str, Paragraph] = {}
-        for p in paragraphs:
-            first.setdefault(p.para_id, p)
-        unique = list(first.values())
         repo.insert_paragraphs(conn, version_id, unique)
+    else:
+        filled = repo.backfill_paragraphs(conn, version_id, unique)
+        if filled:
+            logger.info("%s: backfilled text for %d paragraphs", doc.doc_id, filled)
     path = snapshot_path(settings, doc.doc_id, version_date)
     path.parent.mkdir(parents=True, exist_ok=True)
     write_jsonl(paragraphs, path)

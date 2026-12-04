@@ -9,11 +9,12 @@ import hashlib
 import logging
 import time
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from tenacity import (
     RetryCallState,
     RetryError,
@@ -24,6 +25,7 @@ from tenacity import (
 )
 
 from reglens.config import Settings
+from reglens.db.records import FetchLogRow, FetchStatus
 from reglens.errors import FetchError, RegLensError
 from reglens.models import SourceDoc, check_allowed_url
 from reglens.sources import atomic_write_bytes, load_sources, update_sha256
@@ -71,6 +73,13 @@ class FetchResult(BaseModel):
 class FetchSummary(BaseModel):
     ok: list[FetchResult]
     failed: list[str]
+    attempts: list[FetchLogRow] = Field(default_factory=list)  # one per document, for fetch_log
+
+
+def _status(previous: str | None, digest: str) -> FetchStatus:
+    if previous is None:
+        return "new"
+    return "unchanged" if previous == digest else "changed"
 
 
 def _check_hop(request: httpx.Request) -> None:
@@ -231,12 +240,35 @@ def fetch_all(
         for i, doc in enumerate(docs):
             if i:
                 sleep(settings.fetch_delay_s)
+            started = datetime.now(UTC)
             try:
                 result = fetch_document(doc, settings, client)
                 update_sha256(settings.sources_file, doc.doc_id, result.sha256)
             except (RegLensError, OSError) as exc:  # one bad doc must not abort the batch
                 logger.error("%s: %s", doc.doc_id, exc)
                 summary.failed.append(doc.doc_id)
+                summary.attempts.append(
+                    FetchLogRow(
+                        doc_id=doc.doc_id,
+                        url=str(doc.url),
+                        fetched_at=started,
+                        status="failed",
+                        error=f"{type(exc).__name__}: {exc}"[:500],
+                    )
+                )
                 continue
             summary.ok.append(result)
+            status = _status(doc.sha256, result.sha256)
+            if status == "changed":
+                logger.warning("%s: source content changed since last fetch", doc.doc_id)
+            summary.attempts.append(
+                FetchLogRow(
+                    doc_id=doc.doc_id,
+                    url=result.url,
+                    fetched_at=started,
+                    status=status,
+                    sha256=result.sha256,
+                    size_bytes=result.size_bytes,
+                )
+            )
     return summary

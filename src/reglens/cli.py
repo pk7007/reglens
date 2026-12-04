@@ -4,12 +4,20 @@ import argparse
 import io
 import logging
 import sys
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
+from typing import TYPE_CHECKING, get_args
 
 from reglens import __version__
 from reglens.config import Settings, get_settings
-from reglens.errors import RegLensError
+from reglens.errors import RegLensError, StorageError
+from reglens.fetch import Format
+
+if TYPE_CHECKING:
+    from reglens.db.records import ParseReportRow
+    from reglens.db.repository import Connection
+    from reglens.parse import ParseReport
 
 logger = logging.getLogger(__name__)
 
@@ -100,11 +108,109 @@ def _cmd_db(args: argparse.Namespace, settings: Settings) -> int:
                 )
             return 0
         version = repo.schema_version(conn)
-        counts = {t: repo.count_rows(conn, t) for t in repo.TABLES} if version else {}
+        counts = (
+            {
+                t: _count(conn, t)
+                if version >= PROVENANCE_SCHEMA or t not in PROVENANCE_TABLES
+                else "n/a"
+                for t in repo.TABLES
+            }
+            if version
+            else {}
+        )
         logger.info("schema version %d; rows: %s", version, counts or "no schema (run migrate)")
+        if version >= PROVENANCE_SCHEMA:
+            _source_health(conn, settings)
         return 0
     finally:
         conn.close()
+
+
+PROVENANCE_SCHEMA = 3  # migration that added the tables below
+PROVENANCE_TABLES = frozenset({"paragraph_amendments", "fetch_log", "parse_reports"})
+
+
+def _count(conn: "Connection", table: str) -> int:
+    from reglens.db import repository as repo
+
+    return repo.count_rows(conn, table)
+
+
+def _store(settings: Settings, what: str, write: Callable[["Connection"], object]) -> None:
+    """Record fetch/parse provenance; a storage failure is logged, never fatal to the command."""
+    from reglens.db import repository as repo
+
+    conn = repo.connect(settings.db_path)
+    try:
+        repo.migrate(conn)
+        write(conn)
+    except StorageError as exc:
+        logger.warning("could not record %s: %s", what, exc)
+    finally:
+        conn.close()
+
+
+def _report_row(r: "ParseReport", content_sha256: str | None) -> "ParseReportRow":
+    from datetime import UTC, datetime
+
+    from reglens.db.records import ParseReportRow
+
+    return ParseReportRow(
+        doc_id=r.doc_id,
+        content_sha256=content_sha256,
+        parsed_at=datetime.now(UTC),
+        paragraphs=r.paragraphs,
+        empty=r.empty,
+        unparsed=r.unparsed,
+        duplicate_ids=len(r.duplicate_ids),
+        unresolved_refs=len(r.unresolved_footnote_refs),
+        report=r.model_dump(mode="json"),
+    )
+
+
+def _source_health(conn: "Connection", settings: Settings) -> None:
+    """Per document: last fetch outcome, raw file presence, last parse report, loaded versions."""
+    from reglens.db import repository as repo
+    from reglens.sources import load_sources
+
+    doc_ids = (
+        {d.doc_id for d in load_sources(settings.sources_file)}
+        if settings.sources_file.is_file()
+        else set()
+    )
+    for doc_id in sorted(doc_ids | set(repo.fetched_doc_ids(conn))):
+        f = repo.latest_fetch(conn, doc_id)
+        fetch = (
+            f"{f.status} {f.fetched_at:%Y-%m-%d %H:%M}" + (f" ({f.error})" if f.error else "")
+            if f
+            else "never"
+        )
+        raw = any((settings.raw_data_dir / f"{doc_id}.{ext}").is_file() for ext in get_args(Format))
+        p = repo.latest_parse_report(conn, doc_id)
+        parse = (
+            f"paragraphs={p.paragraphs} unparsed={p.unparsed} empty={p.empty} "
+            f"duplicates={p.duplicate_ids} unresolved_refs={p.unresolved_refs}"
+            if p
+            else "none"
+        )
+        loaded = [
+            f"{v.version_date}{'*' if v.is_current else ''}"
+            for v in repo.list_versions(conn, doc_id)
+        ]
+        level = (
+            logging.WARNING
+            if (f and f.status == "failed") or not raw or (p and p.unparsed)
+            else logging.INFO
+        )
+        logger.log(
+            level,
+            "%s: last fetch %s; raw file %s; parse %s; versions %s",
+            doc_id,
+            fetch,
+            "present" if raw else "MISSING",
+            parse,
+            ", ".join(loaded) or "none",
+        )
 
 
 def _load_versions(conn, settings: Settings) -> int:
@@ -148,6 +254,7 @@ def _cmd_diff(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _cmd_parse(args: argparse.Namespace, settings: Settings) -> int:
+    from reglens.db import repository as repo
     from reglens.parse import parse_document
     from reglens.sources import load_sources
 
@@ -165,6 +272,11 @@ def _cmd_parse(args: argparse.Namespace, settings: Settings) -> int:
             logger.error("%s", exc)
             failed += 1
             continue
+        _store(
+            settings,
+            "parse report",
+            lambda conn, r=r, doc=doc: repo.insert_parse_report(conn, _report_row(r, doc.sha256)),
+        )
         logger.info(
             "%s: paragraphs=%d numbered=%d unnumbered=%d merged=%d headings=%d footnotes=%d "
             "out_of_scope=%d front_matter=%d toc=%d empty=%d unparsed=%d duplicates=%s "
@@ -189,9 +301,15 @@ def _cmd_parse(args: argparse.Namespace, settings: Settings) -> int:
 
 
 def _cmd_fetch(args: argparse.Namespace, settings: Settings) -> int:
+    from reglens.db import repository as repo
     from reglens.fetch import fetch_all
 
     summary = fetch_all(settings, only=args.docs)
+    _store(
+        settings,
+        "fetch log",
+        lambda conn: [repo.insert_fetch_log(conn, a) for a in summary.attempts],
+    )
     for r in summary.ok:
         logger.info("fetched %s: %s %d bytes", r.doc_id, r.format, r.size_bytes)
     if summary.failed:

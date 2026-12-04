@@ -3,9 +3,9 @@
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from reglens.models import SHA256_PATTERN
+from reglens.models import DOC_ID_PATTERN, SHA256_PATTERN, AmendmentAction, DocType
 
 ChangeType = Literal["added", "removed", "modified", "tightened", "relaxed", "renumbered"]
 EvalSplit = Literal["dev", "heldout", "all"]
@@ -24,6 +24,8 @@ class DocumentRow(_Row):
     last_amended: date
     content_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
     ingested_at: datetime
+    doc_type: DocType | None = None
+    ref: str | None = None
 
 
 class VersionRow(_Row):
@@ -32,6 +34,10 @@ class VersionRow(_Row):
     version_date: date
     content_sha256: str
     is_current: bool
+    publication_date: date | None = None
+    effective_date: date | None = None  # only from source text or the user-confirmed registry
+    source_url: str | None = None
+    loaded_at: datetime | None = None
 
 
 class ParagraphRow(_Row):
@@ -42,6 +48,7 @@ class ParagraphRow(_Row):
     heading_path: list[str]
     text_sha256: str
     source_url: str
+    text: str | None = None  # NULL only for rows loaded before migration 3
 
 
 class QueryRow(_Row):
@@ -105,3 +112,52 @@ class ChangeRecordRow(_Row):
         if self.old_para_id is None and self.new_para_id is None:
             raise ValueError("old_para_id or new_para_id is required")
         return self
+
+
+class AmendmentRow(_Row):
+    """An amendment footnote exactly as stated in the source document."""
+
+    para_id: str
+    footnote_id: str
+    action: AmendmentAction
+    instrument: str | None
+    instrument_date: date | None
+    effective_date: date | None
+    footnote_text: str
+
+
+FetchStatus = Literal["new", "changed", "unchanged", "failed"]
+
+
+class FetchLogRow(_Row):
+    doc_id: str = Field(pattern=DOC_ID_PATTERN)
+    url: str
+    fetched_at: datetime
+    status: FetchStatus
+    sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
+    size_bytes: int | None = Field(default=None, ge=0)
+    error: str | None = Field(default=None, max_length=500)
+
+    @field_validator("error", mode="before")
+    @classmethod
+    def _one_line(cls, value: object) -> object:
+        # Server-influenced text: collapse control characters so it cannot forge log lines.
+        return " ".join(value.split()) if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _error_iff_failed(self) -> "FetchLogRow":
+        if (self.status == "failed") != (self.error is not None):
+            raise ValueError("error is required exactly when status is 'failed'")
+        return self
+
+
+class ParseReportRow(_Row):
+    doc_id: str
+    content_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
+    parsed_at: datetime
+    paragraphs: int = Field(ge=0)
+    empty: int = Field(ge=0)
+    unparsed: int = Field(ge=0)
+    duplicate_ids: int = Field(ge=0)
+    unresolved_refs: int = Field(ge=0)
+    report: dict[str, Any]

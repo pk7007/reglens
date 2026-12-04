@@ -63,7 +63,8 @@ Invalid values fail at startup with a validation error. Never read `os.environ` 
 `python -m reglens.cli fetch [--doc KYC]` downloads each document in `data/sources.yaml` into
 `data/raw/<doc_id>.html` (PDF fallback), then records its SHA-256 in `sources.yaml`. Only
 `https` URLs on `rbi.org.in`, `www.rbi.org.in` and `rbidocs.rbi.org.in` are allowed, checked on
-every redirect hop. Exit codes: 0 all fetched, 1 some failed, 2 configuration error.
+every redirect hop. Every attempt is recorded in the `fetch_log` table as `new`, `changed`,
+`unchanged` or `failed` (with the error). Exit codes: 0 all fetched, 1 some failed, 2 configuration error.
 
 ## Parsing
 
@@ -80,12 +81,21 @@ every redirect hop. Exit codes: 0 all fetched, 1 some failed, 2 configuration er
 - `scope_chapter` in `sources.yaml` limits a document to one chapter (CB_CREDIT: Chapter III,
   Digital Lending).
 - The report counts every block (headings, numbered, merged, footnotes, table of contents,
-  out of scope, empty, unparsed), so nothing is dropped silently.
+  out of scope, empty, unparsed), so nothing is dropped silently. It is also stored in the
+  `parse_reports` table.
+- Optional registry fields: `doc_type` (`master_direction`, `master_circular`, `circular`,
+  `notification`) and `effective_date`. Set `effective_date` only when the RBI text states it;
+  it is never inferred and stays empty otherwise.
 
 ## Database
 
 `python -m reglens.cli db migrate` creates or upgrades `data/reglens.db` (safe to re-run);
-`python -m reglens.cli db status` shows the schema version and row counts without writing.
+`python -m reglens.cli db status` shows the schema version, row counts and, per document, the last
+fetch outcome, whether the raw file is present, the last parse report and the loaded versions.
+`python -m reglens.cli db load` stores each version with its publication date (the "updated as on"
+date), effective date (registry only), source URL, every paragraph's text and its amendment footnotes
+(instrument, instrument date, effective date, exactly as stated). On a database created before
+schema 3 it fills the missing text and footnotes, and only where the stored text hash matches.
 `python -m reglens.cli db show --last 5` lists recent queries and eval runs (never the question text).
 Every answer is logged by `reglens.audit` as one `queries` row plus its `query_citations`, in one
 transaction, together with one structured `query_logged` log line; a failed generation writes one

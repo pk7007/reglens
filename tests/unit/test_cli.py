@@ -9,8 +9,9 @@ from reglens.fetch import FetchSummary
 
 
 @pytest.fixture(autouse=True)
-def _isolated_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cli, "get_settings", lambda: Settings(_env_file=None))
+def _isolated_settings(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    # data_dir must be temporary: commands such as fetch record provenance in the database.
+    monkeypatch.setattr(cli, "get_settings", lambda: Settings(_env_file=None, data_dir=tmp_path))
 
 
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:

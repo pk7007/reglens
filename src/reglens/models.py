@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, mod
 ALLOWED_HOSTS = frozenset({"rbi.org.in", "www.rbi.org.in", "rbidocs.rbi.org.in"})
 SHA256_PATTERN = r"^[0-9a-f]{64}$"
 DOC_ID_PATTERN = r"^[A-Z][A-Z0-9_]{1,31}$"
+DocType = Literal["master_direction", "master_circular", "circular", "notification"]
 # RBI paragraph ids such as 38(1), 3(a)(ii), I-A, 41#2 (duplicate suffix); no spaces or newlines.
 PARA_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9()#.\-]{0,63}$"
 
@@ -46,6 +47,9 @@ class SourceDoc(BaseModel):
     issue_date: date
     last_amended: date
     scope_chapter: str | None = Field(default=None, pattern=r"^[IVXL]+A?$")
+    doc_type: DocType | None = None
+    # Only set when the RBI text states it and the user confirmed it; never inferred.
+    effective_date: date | None = None
     sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
 
     @field_validator("url", "pdf_url")
