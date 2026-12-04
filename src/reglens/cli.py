@@ -58,9 +58,13 @@ def build_parser() -> argparse.ArgumentParser:
     ch.add_argument("--reviewer")
     ch.add_argument("--note")
     mon = sub.add_parser("monitor", help="check the RBI sources for new or changed documents")
-    mon.add_argument("action", choices=["run", "status"])
+    mon.add_argument("action", choices=["run", "status", "loop"])
+    mon.add_argument("--max-runs", type=int, help="loop: stop after this many runs")
     mon.add_argument("--only", nargs="+", metavar="DOC_ID", help="check only these documents")
     mon.add_argument("--limit", type=int, default=5, help="status: how many recent runs")
+    hl = sub.add_parser("health", help="database, monitor, worker and index health")
+    hl.add_argument("--json", action="store_true", help="machine-readable output")
+    hl.add_argument("--require-worker", action="store_true", help="fail if the worker is down")
     ev = sub.add_parser("eval", help="evaluate on eval/qa.jsonl (dev by default)")
     ev.add_argument(
         "--stage",
@@ -558,17 +562,41 @@ def _cmd_eval(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _cmd_health(args: argparse.Namespace, settings: Settings) -> int:
+    """Exit 0 ok, 1 warn, 2 fail (usable as a container health check)."""
+    import json
+
+    from reglens.health import render, safe_check_health
+
+    report = safe_check_health(settings, require_worker=args.require_worker)
+    text = json.dumps(report.as_dict()) if args.json else render(report)
+    print(text)  # noqa: T201 - the report is the command's output
+    return report.exit_code
+
+
 def _cmd_monitor(args: argparse.Namespace, settings: Settings) -> int:
     """run: one monitor pass (detect + archive + record; never overwrites stored data).
     status: recent runs and their checks."""
     from reglens.db import repository as repo
     from reglens.monitor import run_monitor
+    from reglens.notify import default_notifiers
 
+    if args.action == "loop":
+        import threading
+
+        from reglens.worker import install_signal_handlers, run_loop
+
+        stop = threading.Event()
+        install_signal_handlers(stop)
+        run_loop(settings, stop=stop, max_runs=args.max_runs)
+        return 0
     conn = repo.connect(settings.db_path)
     try:
         repo.migrate(conn)
         if args.action == "run":
-            run, _ = run_monitor(settings, conn, only=args.only)
+            run, _ = run_monitor(
+                settings, conn, only=args.only, notifiers=default_notifiers(settings)
+            )
             return 0 if run.status == "SUCCEEDED" else 1
         for run in repo.list_monitor_runs(conn, max(1, min(args.limit, 50))):
             print(  # noqa: T201 - status is the command's output
@@ -619,6 +647,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_changes(args, settings)
         if args.command == "monitor":
             return _cmd_monitor(args, settings)
+        if args.command == "health":
+            return _cmd_health(args, settings)
         if args.command == "eval":
             return _cmd_eval(args, settings)
         if args.command in ("ask", "verify"):

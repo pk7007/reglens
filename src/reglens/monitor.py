@@ -15,6 +15,7 @@ overwrites data/raw/<doc_id>.*, the registry or stored versions; processing a de
 """
 
 import logging
+import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -173,6 +174,8 @@ def run_monitor(
     only: Sequence[str] | None = None,
     clock: Clock = _utc_now,
     sleep: Callable[[float], None] = time.sleep,
+    stop: threading.Event | None = None,
+    on_progress: Callable[[], None] | None = None,
 ) -> tuple[MonitorRunRow, list[MonitorCheckRow]]:
     """One monitor pass over the registry (or the selected doc_ids). Raises MonitorBusyError
     when another run is active; any other failure closes the run as FAILED (or CANCELLED on
@@ -193,12 +196,18 @@ def run_monitor(
     checks: list[MonitorCheckRow] = []
     owned = client is None
     http = client or make_client(settings)
+    cancelled = False
     try:
         for i, doc in enumerate(docs):
+            if stop is not None and stop.is_set():  # graceful shutdown between sources
+                cancelled = True
+                break
             if i:
                 sleep(settings.fetch_delay_s)  # polite pause between sources
             checks.append(check_source(settings, conn, http, doc, run_id, clock=clock, sleep=sleep))
             repo.touch_monitor_run(conn, run_id, clock())  # heartbeat: this run is alive
+            if on_progress is not None:
+                on_progress()
     except BaseException as exc:
         status: MonitorStatus = "CANCELLED" if isinstance(exc, KeyboardInterrupt) else "FAILED"
         try:
@@ -210,9 +219,9 @@ def run_monitor(
         if owned:
             http.close()
     failed = sum(c.outcome == "failed" for c in checks)
-    run = _close(
-        conn, run_id, trigger, started, clock(), _status(len(docs), failed), docs, checks, None
-    )
+    status = "CANCELLED" if cancelled else _status(len(docs), failed)
+    error = f"stopped after {len(checks)} of {len(docs)} sources" if cancelled else None
+    run = _close(conn, run_id, trigger, started, clock(), status, docs, checks, error)
     for c in checks:
         if c.outcome in ATTENTION:
             event = MonitorEvent(

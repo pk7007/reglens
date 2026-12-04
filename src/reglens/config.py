@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     archive_warn_files: int = Field(default=200, ge=10)  # warn when one document has more
     # monitoring: a RUNNING monitor run older than this is treated as interrupted (process died)
     monitor_stale_after_s: float = Field(default=3600.0, ge=60, le=86_400)
+    # worker: seconds between scheduled monitor runs (polite polling; RBI pages change rarely)
+    monitor_interval_s: float = Field(default=3600.0, ge=300, le=7 * 86_400)
+    # notifications: append monitor events to data/monitor/outbox.jsonl (for email/webhook later)
+    monitor_outbox: bool = True
 
     # SQLite audit store (ADR-002). Raw question text is stored only when explicitly enabled.
     db_file: str = Field(default="reglens.db", pattern=r"^[A-Za-z0-9_.-]+\.db$")
@@ -104,6 +108,10 @@ class Settings(BaseSettings):
     def _anchor_data_dir(cls, value: Path) -> Path:
         """Resolve relative paths against the project root, not the working directory."""
         return value if value.is_absolute() else PROJECT_ROOT / value
+
+    @property
+    def monitor_dir(self) -> Path:
+        return self.data_dir / "monitor"
 
     @property
     def raw_data_dir(self) -> Path:

@@ -45,6 +45,8 @@ variables, then `.env`. Every key is listed in `.env.example`:
 | `FETCH_DEADLINE_S` | `300` | Total time allowed for one source (all retries, slow bodies included) |
 | `ARCHIVE_WARN_FILES` | `200` | Warn when one document has more archived copies (a page with volatile content) |
 | `MONITOR_STALE_AFTER_S` | `3600` | A RUNNING monitor run older than this is treated as interrupted and closed as FAILED by the next run |
+| `MONITOR_INTERVAL_S` | `3600` | Seconds between scheduled monitor runs (`monitor loop`; minimum 300) |
+| `MONITOR_OUTBOX` | `true` | Append monitor events to `data/monitor/outbox.jsonl` |
 | `DB_FILE` | `reglens.db` | SQLite audit store under `DATA_DIR` (ADR-002) |
 | `STORE_QUESTION_TEXT` | `false` | Store raw question text; otherwise only the keyed hash |
 | `QUESTION_HASH_KEY` | unset | Secret (>= 32 chars) for the HMAC-SHA256 question hash; required to log queries |
@@ -88,7 +90,33 @@ A monitor run checks each registry URL:
 
 Monitoring only detects and records. It never overwrites `data/raw/<doc_id>.*`, the registry or stored versions, so repeated polling cannot create duplicate versions. To process a detected change, update `last_amended` in `sources.yaml` (from the RBI text), then run `fetch`, `parse`, `db load` and `index`.
 
-A version date can hold only one content. If different content arrives under a date that is already stored, `db load` reports `NEEDS REVIEW` and changes nothing: confirm the date first. Scheduling and a worker process are the next checkpoint (P2). Until then, run `monitor run` from Task Scheduler or cron.
+A version date can hold only one content. If different content arrives under a date that is already stored, `db load` reports `NEEDS REVIEW` and changes nothing: confirm the date first.
+
+### Continuous monitoring and health
+
+```powershell
+python -m reglens.cli monitor loop                 # worker: a run every MONITOR_INTERVAL_S
+python -m reglens.cli health [--json] [--require-worker]
+```
+
+The worker:
+- runs with no browser session and should be kept up by a supervisor (Docker restart policy, systemd or Task Scheduler);
+- stops gracefully on SIGTERM, SIGINT (Ctrl+C) or, on Windows, Ctrl+Break, between two sources, closing the run as CANCELLED;
+- skips a tick while another run is active;
+- logs a failed run and carries on with the next tick;
+- writes its state (with a heartbeat after every source) to `data/monitor/worker.json`;
+- never calls the model: it needs no `GEMINI_API_KEY`.
+
+New, changed and failed sources are also appended to `data/monitor/outbox.jsonl` for a future email or webhook sender. No sender is configured. Each event is written in one append and flushed to disk, and the file is owner-only. Past 5 MB the outbox is renamed to `outbox-<UTC time>.jsonl`. Rotated files are kept, never deleted.
+
+`health` checks:
+- database integrity and schema version;
+- the last successful monitor run, which is overdue after 2 intervals;
+- failing sources;
+- the review backlog (new or changed documents not yet processed);
+- worker liveness and the index.
+
+It exits 0 when ok, 1 on a warning and 2 on a failure. The UI's **Monitor & health** tab shows the same data.
 
 ## Parsing
 
@@ -178,10 +206,19 @@ Accuracy is unmeasured until pairs are labelled in `eval/changes.jsonl`; then ru
 
 ## Docker
 
-`docker build -t reglens .` then
-`docker run -p 127.0.0.1:8501:8501 -v ${PWD}/data:/app/data --env-file .env reglens`
-(non-root, pinned base image, no data or secrets in the image). The UI has no login: keep it on
-localhost or behind an authenticating proxy; each session is capped at 30 questions.
+`docker compose up -d --build` starts two services from one image (non-root, pinned base image, no data or secrets in it):
+- `ui`: Streamlit, published on 127.0.0.1:8501.
+- `worker`: `monitor loop`. It has a health check, a restart policy, and a 330 s stop grace period, so the source being checked can finish. It runs with no API key and a read-only root filesystem.
+
+Both services drop all Linux capabilities and set no-new-privileges, a process limit and a 2 GB memory limit.
+
+`./data` is bind-mounted. On Linux, run `chown -R 10001 data` once. Secrets come from `.env`.
+
+The UI has no login: keep it on localhost or behind an authenticating proxy. Each session is capped at 30 questions.
+
+Single container: `docker build -t reglens .` then `docker run -p 127.0.0.1:8501:8501 -v ${PWD}/data:/app/data --env-file .env reglens`.
+
+The compose file is validated in CI (`docker compose config`). It has not been run end to end on a server.
 
 ## Common commands
 

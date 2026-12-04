@@ -57,3 +57,8 @@ jobs:
           test "$(docker run --rm reglens:ci id -u)" = "10001"
           docker run --rm reglens:ci python -m reglens.cli --version
           docker run --rm reglens:ci python -c "import reglens.ui, reglens.service"
+      - name: Health command and compose file (no network calls to RBI)
+        run: |
+          docker run --rm reglens:ci sh -c \
+            "python -m reglens.cli db migrate || exit 1; python -m reglens.cli health; rc=\$?; test \$rc -lt 2"
+          docker compose -f docker-compose.yml config --quiet

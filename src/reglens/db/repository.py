@@ -1058,6 +1058,18 @@ SELECT * FROM monitor_checks WHERE doc_id = ? AND outcome <> 'failed'
 ORDER BY check_id DESC LIMIT 1
 """
 _GET_RUN = "SELECT * FROM monitor_runs WHERE run_id = ?"
+_LATEST_CHECKS = """
+SELECT c.* FROM monitor_checks c
+JOIN (SELECT doc_id, MAX(check_id) AS check_id FROM monitor_checks GROUP BY doc_id) m
+  USING (doc_id, check_id)
+ORDER BY c.doc_id
+"""
+_LAST_FINISHED_RUN = """
+SELECT * FROM monitor_runs WHERE finished_at IS NOT NULL ORDER BY run_id DESC LIMIT 1
+"""
+_LAST_GOOD_RUN = """
+SELECT * FROM monitor_runs WHERE status IN ('SUCCEEDED', 'PARTIAL') ORDER BY run_id DESC LIMIT 1
+"""
 _RECENT_RUNS = "SELECT * FROM monitor_runs ORDER BY run_id DESC LIMIT ?"
 _RUN_CHECKS = "SELECT * FROM monitor_checks WHERE run_id = ? ORDER BY check_id"
 INTERRUPTED = "interrupted: the process stopped before the run finished"
@@ -1183,6 +1195,28 @@ def get_monitor_run(conn: sqlite3.Connection, run_id: int) -> MonitorRunRow | No
 
 def list_monitor_runs(conn: sqlite3.Connection, limit: int = 10) -> list[MonitorRunRow]:
     return [_run(r) for r in _all(conn, _RECENT_RUNS, (limit,))]
+
+
+def latest_checks(conn: sqlite3.Connection) -> list[MonitorCheckRow]:
+    """The most recent check of every monitored document."""
+    return [_check(r) for r in _all(conn, _LATEST_CHECKS)]
+
+
+def last_finished_run(conn: sqlite3.Connection) -> MonitorRunRow | None:
+    row = _one(conn, _LAST_FINISHED_RUN)
+    return _run(row) if row else None
+
+
+def last_successful_run(conn: sqlite3.Connection) -> MonitorRunRow | None:
+    """Latest run that completed at least partly (SUCCEEDED or PARTIAL)."""
+    row = _one(conn, _LAST_GOOD_RUN)
+    return _run(row) if row else None
+
+
+def quick_check(conn: sqlite3.Connection) -> str:
+    """SQLite's PRAGMA quick_check result ("ok" when the database structure is sound)."""
+    row = _one(conn, "PRAGMA quick_check")
+    return str(row[0]) if row else "no result"
 
 
 def list_monitor_checks(conn: sqlite3.Connection, run_id: int) -> list[MonitorCheckRow]:

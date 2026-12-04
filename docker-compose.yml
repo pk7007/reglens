@@ -1,0 +1,52 @@
+# RegLens: UI + monitor worker from one image. Nothing is provisioned or exposed publicly here:
+# the UI is published on 127.0.0.1 only (put an SSO proxy in front before sharing it).
+#
+#   docker compose up -d --build        # start both
+#   docker compose logs -f worker       # watch monitoring
+#   docker compose exec ui python -m reglens.cli health
+#
+# data/ is a bind mount (sources.yaml, database, archive, index, monitor state). The container
+# user is uid 10001: on Linux run `sudo chown -R 10001 data` once. Secrets come from .env (never
+# baked into the image): GEMINI_API_KEY, QUESTION_HASH_KEY.
+x-reglens: &reglens
+  build: .
+  image: reglens:local
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATA_DIR: /app/data
+  volumes:
+    - ./data:/app/data
+  restart: unless-stopped  # Docker backs off between restarts of a crashing container
+  init: true  # reaps child processes and forwards signals
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  mem_limit: 2g
+
+services:
+  ui:
+    <<: *reglens
+    ports:
+      - "127.0.0.1:8501:8501"
+
+  worker:
+    <<: *reglens
+    command: ["python", "-m", "reglens.cli", "monitor", "loop"]
+    # monitoring never calls the model: the worker gets no API key
+    environment:
+      DATA_DIR: /app/data
+      GEMINI_API_KEY: ""
+    read_only: true  # writes go only to the data volume and /tmp
+    tmpfs: [/tmp]
+    # SIGTERM: the current source check finishes and the run is closed before exit
+    stop_signal: SIGTERM
+    stop_grace_period: 330s  # > FETCH_DEADLINE_S (300 s) for the source being checked
+    healthcheck:
+      # exit 2 = fail (database broken or worker not ticking); warnings keep it healthy
+      test: ["CMD-SHELL", "python -m reglens.cli health --require-worker > /dev/null; test $$? -lt 2"]
+      interval: 5m
+      timeout: 30s
+      retries: 3
+      start_period: 2m

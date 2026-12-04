@@ -10,7 +10,7 @@ Source: [PRODUCTION_READINESS_AUDIT.md](PRODUCTION_READINESS_AUDIT.md), 2026-12-
 - **Complexity:** S (small), M (medium), L (large).
 - **Rule:** a gap closes only when its acceptance criteria are verified by a test or a recorded run.
 
-## PR-01 No automated source monitoring (Critical) — PARTIAL after P1: `monitor run` + job tables; no scheduler yet
+## PR-01 No automated source monitoring (Critical) — ADDRESSED in P2 (code + tests): `monitor run`, job tables, `monitor loop` worker with heartbeat and graceful stop; no approved live RBI run yet
 - **Current:** `reglens fetch` runs only when a person types it. No scheduler, no job table, no conditional requests. CI runs on push only.
 - **Evidence:** `fetch.py:fetch_all`; `.github/workflows/ci.yml` triggers; no job-state code anywhere.
 - **Failure scenario:** RBI amends the KYC Direction. RegLens keeps answering from the superseded text for weeks.
@@ -85,7 +85,7 @@ Source: [PRODUCTION_READINESS_AUDIT.md](PRODUCTION_READINESS_AUDIT.md), 2026-12-
 - **Complexity:** M.
 - **Acceptance criteria:** an unauthenticated request gets 401 or a redirect, and a reviewer-only action is refused for a viewer.
 
-## PR-06 No deployable worker or production configuration (High)
+## PR-06 No deployable worker or production configuration (High) — PARTIAL after P2: hardened compose (ui + worker, health check, SIGTERM grace); validated by `docker compose config` in CI only, not run end to end (no Docker locally)
 - **Current:** the Dockerfile runs Streamlit only.
 - **Proposed solution:**
   - A second service command (`reglens monitor loop`) in the same image.
@@ -104,7 +104,7 @@ Source: [PRODUCTION_READINESS_AUDIT.md](PRODUCTION_READINESS_AUDIT.md), 2026-12-
 - **Complexity:** S.
 - **Acceptance criteria:** a test backs up, corrupts the live DB, restores, and checks counts and integrity.
 
-## PR-08 Limited observability (Medium)
+## PR-08 Limited observability (Medium) — PARTIAL after P2: `reglens health` (exit 0/1/2, JSON) and the UI Monitor & health tab; API `/health` and correlation IDs pending
 - **Current:** logs; per-query latency, tokens and cost rows.
 - **Proposed solution:**
   - Correlation ID per run and per query.

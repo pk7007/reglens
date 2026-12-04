@@ -219,6 +219,78 @@ def _show_changes(st, title: str, changes) -> None:
     )
 
 
+def health_tab(settings: Settings) -> None:
+    """Read-only system view: health checks, latest source checks, recent runs and events."""
+    import streamlit as st
+
+    from reglens.db import repository as repo
+    from reglens.errors import StorageError
+    from reglens.health import safe_check_health
+    from reglens.notify import outbox_path, read_outbox
+
+    report = safe_check_health(settings)
+    show = {"ok": st.success, "warn": st.warning, "fail": st.error}[report.status]
+    show(f"System health: {report.status.upper()}")
+    # st.dataframe shows cell values as plain text (no markdown): server error text and URLs
+    # are untrusted, so they must never be rendered as markdown or links
+    st.dataframe(
+        [{"check": c.name, "level": c.level, "detail": c.detail} for c in report.checks],
+        hide_index=True,
+    )
+    if not settings.db_path.is_file() or report.status == "fail":
+        return
+    try:
+        conn = repo.connect(settings.db_path)
+    except StorageError:
+        st.error("Database unavailable (see server log).")
+        return
+    try:
+        if repo.schema_version(conn) < 5:
+            st.info("Run `reglens db migrate` to enable monitoring.")
+            return
+        st.markdown("**Latest check per source**")
+        st.dataframe(
+            [
+                {
+                    "document": c.doc_id,
+                    "outcome": c.outcome,
+                    "checked (UTC)": f"{c.checked_at:%Y-%m-%d %H:%M}",
+                    "http": c.http_status,
+                    "sha256": (c.sha256 or "")[:12],
+                    "error": c.error or "",
+                    "official URL": c.url,
+                }
+                for c in repo.latest_checks(conn)
+            ]
+        )
+        st.markdown("**Recent monitor runs**")
+        st.dataframe(
+            [
+                {
+                    "run": r.run_id,
+                    "status": r.status,
+                    "trigger": r.trigger_kind,
+                    "started (UTC)": f"{r.started_at:%Y-%m-%d %H:%M}",
+                    "sources": r.sources_total,
+                    "new/changed": r.changed,
+                    "failed": r.failed,
+                }
+                for r in repo.list_monitor_runs(conn, 10)
+            ]
+        )
+    finally:
+        conn.close()
+    events = read_outbox(outbox_path(settings), limit=20)
+    if events:
+        st.markdown("**Recent events (outbox)**")
+        st.dataframe(
+            [
+                {k: str(e.get(k, "")) for k in ("queued_at", "doc_id", "outcome", "url", "error")}
+                for e in reversed(events)
+            ]
+        )
+
+
 def main() -> None:
     import streamlit as st
 
@@ -226,11 +298,13 @@ def main() -> None:
     st.set_page_config(page_title="RegLens", layout="wide")
     st.title("RegLens: RBI regulatory Q&A and change report")
     st.caption(f"{DISCLAIMER}. Not compliance advice. Public RBI documents only.")
-    ask, changes = st.tabs(["Ask", "Change report"])
+    ask, changes, health = st.tabs(["Ask", "Change report", "Monitor & health"])
     with ask:
         ask_tab(settings)
     with changes:
         changes_tab(settings)
+    with health:
+        health_tab(settings)
 
 
 if __name__ == "__main__":
