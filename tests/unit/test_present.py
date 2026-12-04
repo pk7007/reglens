@@ -162,12 +162,21 @@ def test_refusal_keeps_the_plain_render(env) -> None:
     assert present.SUMMARY_HEADING not in text and DISCLAIMER in text
 
 
-def test_two_versions_on_one_date_are_not_guessed(env) -> None:
+def test_different_content_on_a_stored_date_is_refused(env) -> None:
+    """PR-03: a second content under an existing version date is refused, so the version and
+    its snapshot are never ambiguous or overwritten (the source view then stays traceable)."""
+    from reglens.errors import VersionConflictError
+    from reglens.versions import snapshot_path
+
     s, conn = env
-    register_version(conn, s, DOC, PARAS, version_date=VD, content_sha256="d" * 64)
-    assert len(repo.list_versions_on(conn, "SYN", VD)) == 2
+    snap = snapshot_path(s, "SYN", VD).read_bytes()
+    changed = [_para("1", "Changed synthetic text."), PARAS[1]]
+    with pytest.raises(VersionConflictError, match="confirm last_amended"):
+        register_version(conn, s, DOC, changed, version_date=VD, content_sha256="d" * 64)
+    assert len(repo.list_versions_on(conn, "SYN", VD)) == 1
+    assert snapshot_path(s, "SYN", VD).read_bytes() == snap  # not overwritten
     (v,) = present.cited_sources(conn, s, _gen("1"))
-    assert v.text_origin == "index"
+    assert v.text_origin == "database" and v.text == LONG
 
 
 def test_corrupt_stored_value_falls_back(env, monkeypatch) -> None:

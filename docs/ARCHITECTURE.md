@@ -43,12 +43,12 @@ flowchart LR
 
 | Data | Where | Why |
 |---|---|---|
-| Raw HTML/PDF | `data/raw/` | Re-parse without refetching; sha256 in `data/sources.yaml` |
+| Raw HTML/PDF | `data/raw/<doc_id>.*` (latest), `data/raw/archive/<doc_id>/<sha256>.*` (every download, write-once) | Re-parse without refetching; original bytes of every version kept |
 | Paragraphs | `data/processed/*.jsonl`, version snapshots in `data/processed/versions/` | Human-readable, diffable |
 | Chunks | `data/index/chunks.jsonl` | BM25 and Chroma built from the same list |
 | Vectors | `data/index/chroma/` | Embedded Chroma, cosine space |
 | Embedding cache | `data/cache/embeddings/` | Unchanged text is never re-embedded |
-| Documents, versions (publication / effective date, source URL), paragraph text and hashes, amendment footnotes, fetch log, parse reports, queries, citations, eval runs, change records | `data/reglens.db` | Relational, auditable, migrations in `db/schema.sql` |
+| Documents, versions (publication / effective date, source URL), paragraph text and hashes, amendment footnotes, fetch log, parse reports, monitor runs and checks, queries, citations, eval runs, change records | `data/reglens.db` | Relational, auditable, migrations in `db/schema.sql` |
 
 ## Interfaces
 CLI (`reglens fetch | parse | index | search | ask | verify | eval | diff | db`) and the Streamlit UI

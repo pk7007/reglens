@@ -21,6 +21,15 @@ class StorageError(RegLensError):
     """A database read or write failed (constraint violation, locked or corrupt database)."""
 
 
+class VersionConflictError(StorageError):
+    """Different content was offered under a version date that is already stored. A human must
+    confirm the document's date (sources.yaml last_amended); nothing was overwritten."""
+
+
+class MonitorBusyError(StorageError):
+    """Another monitor run is still RUNNING (only one may run at a time)."""
+
+
 class ConfigError(RegLensError):
     """A required setting is missing or invalid (the message never includes secret values)."""
 

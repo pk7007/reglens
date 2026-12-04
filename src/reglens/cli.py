@@ -57,6 +57,10 @@ def build_parser() -> argparse.ArgumentParser:
     ch.add_argument("--type", dest="label", choices=list(get_args(ChangeType)))
     ch.add_argument("--reviewer")
     ch.add_argument("--note")
+    mon = sub.add_parser("monitor", help="check the RBI sources for new or changed documents")
+    mon.add_argument("action", choices=["run", "status"])
+    mon.add_argument("--only", nargs="+", metavar="DOC_ID", help="check only these documents")
+    mon.add_argument("--limit", type=int, default=5, help="status: how many recent runs")
     ev = sub.add_parser("eval", help="evaluate on eval/qa.jsonl (dev by default)")
     ev.add_argument(
         "--stage",
@@ -147,6 +151,8 @@ TABLE_SINCE = {
     "fetch_log": 3,
     "parse_reports": 3,
     "change_label_history": 4,
+    "monitor_runs": 5,
+    "monitor_checks": 5,
 }
 
 
@@ -236,23 +242,30 @@ def _source_health(conn: "Connection", settings: Settings) -> None:
 def _load_versions(conn, settings: Settings) -> int:
     from reglens.chunk import read_paragraphs
     from reglens.db import repository as repo
+    from reglens.errors import VersionConflictError
     from reglens.sources import load_sources
     from reglens.versions import register_version
 
     repo.migrate(conn)
+    conflicts = 0
     for doc in load_sources(settings.sources_file):
         path = settings.processed_data_dir / f"{doc.doc_id}.jsonl"
         if not path.is_file() or not doc.sha256:
             logger.warning("%s: not fetched/parsed yet; skipped", doc.doc_id)
             continue
         paras = list(read_paragraphs(path))
-        vid = register_version(
-            conn, settings, doc, paras, version_date=doc.last_amended, content_sha256=doc.sha256
-        )
+        try:
+            vid = register_version(
+                conn, settings, doc, paras, version_date=doc.last_amended, content_sha256=doc.sha256
+            )
+        except VersionConflictError as exc:  # needs a human: nothing was overwritten
+            logger.error("NEEDS REVIEW: %s", exc)
+            conflicts += 1
+            continue
         logger.info(
             "%s: version %s (id=%d), %d paragraphs", doc.doc_id, doc.last_amended, vid, len(paras)
         )
-    return 0
+    return 2 if conflicts else 0
 
 
 def _cmd_classified_diff(args: argparse.Namespace, settings: Settings) -> int:
@@ -545,6 +558,37 @@ def _cmd_eval(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _cmd_monitor(args: argparse.Namespace, settings: Settings) -> int:
+    """run: one monitor pass (detect + archive + record; never overwrites stored data).
+    status: recent runs and their checks."""
+    from reglens.db import repository as repo
+    from reglens.monitor import run_monitor
+
+    conn = repo.connect(settings.db_path)
+    try:
+        repo.migrate(conn)
+        if args.action == "run":
+            run, _ = run_monitor(settings, conn, only=args.only)
+            return 0 if run.status == "SUCCEEDED" else 1
+        for run in repo.list_monitor_runs(conn, max(1, min(args.limit, 50))):
+            print(  # noqa: T201 - status is the command's output
+                f"run {run.run_id} {run.status} {run.trigger_kind} started"
+                f" {run.started_at:%Y-%m-%d %H:%M} UTC: {run.sources_total} sources,"
+                f" {run.changed} new/changed,"
+                f" {run.failed} failed" + (f" ({run.error})" if run.error else "")
+            )
+            for c in repo.list_monitor_checks(conn, run.run_id or 0):
+                print(  # noqa: T201
+                    f"  {c.doc_id} {c.outcome} http={c.http_status} attempts={c.attempts}"
+                    + (f" sha256={c.sha256[:12]}" if c.sha256 else "")
+                    + (f" error={c.error}" if c.error else "")
+                    + f" {c.url}"
+                )
+        return 0
+    finally:
+        conn.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252 (no ₹ or §)
         if isinstance(stream, io.TextIOWrapper):
@@ -573,6 +617,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_diff(args, settings)
         if args.command == "changes":
             return _cmd_changes(args, settings)
+        if args.command == "monitor":
+            return _cmd_monitor(args, settings)
         if args.command == "eval":
             return _cmd_eval(args, settings)
         if args.command in ("ask", "verify"):

@@ -86,7 +86,7 @@ def test_migration_4_keeps_existing_change_rows() -> None:
         " new_para_id, change_type, summary) VALUES ('SYN',1,1,'1','1','modified','x')"
     )
     conn.commit()
-    assert repo.migrate(conn) == 1
+    assert repo.migrate(conn, target=4) == 1  # exactly migration 4
     (row,) = repo.list_change_records(conn, "SYN")
     assert row.change_type == "modified" and row.method == "rules" and row.evidence == []
 

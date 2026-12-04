@@ -7,6 +7,7 @@ retried with exponential backoff. The HTML page is preferred; the PDF is the fal
 
 import hashlib
 import logging
+import re
 import time
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
@@ -100,13 +101,46 @@ def make_client(settings: Settings) -> httpx.Client:
     )
 
 
-def _download_once(client: httpx.Client, url: str, max_bytes: int) -> bytes:
-    with client.stream("GET", url) as response:
+_HEADER_VALUE = re.compile(r"^[ -~]{1,500}$")
+
+
+def safe_header_value(value: str) -> bool:
+    """Printable ASCII only (no CR, LF or NUL): safe to echo back as a request header."""
+    return bool(_HEADER_VALUE.fullmatch(value))
+
+
+class Got(BaseModel):
+    """One HTTP GET outcome: 200 with content, or 304 (not modified) with no content."""
+
+    status: Literal[200, 304]
+    content: bytes = b""
+    etag: str | None = None
+    last_modified: str | None = None
+    attempts: int = 1
+
+
+def _get_once(
+    client: httpx.Client,
+    url: str,
+    max_bytes: int,
+    headers: dict[str, str] | None = None,
+    deadline: float | None = None,
+) -> Got:
+    with client.stream("GET", url, headers=headers or {}) as response:
         if response.status_code == 429 or response.status_code >= 500:
             raise _RetryableStatus(
                 f"HTTP {response.status_code}",
                 _parse_retry_after(response.headers.get("retry-after")),
             )
+        validators = {  # stored and echoed next time, so only well-formed values are kept
+            k: v if v and safe_header_value(v) else None
+            for k, v in (
+                ("etag", response.headers.get("etag")),
+                ("last_modified", response.headers.get("last-modified")),
+            )
+        }
+        if response.status_code == 304 and headers:  # only meaningful for a conditional GET
+            return Got(status=304, **validators)
         if response.status_code != 200:
             raise FetchError(f"HTTP {response.status_code} for {url}")
         declared = _parse_length(response.headers.get("content-length"))
@@ -118,8 +152,10 @@ def _download_once(client: httpx.Client, url: str, max_bytes: int) -> bytes:
             size += len(chunk)
             if size > max_bytes:
                 raise FetchError(f"response exceeded {max_bytes} bytes for {url}")
+            if deadline is not None and time.monotonic() > deadline:  # slow-drip body
+                raise FetchError(f"deadline exceeded while reading {url}")
             chunks.append(chunk)
-        return b"".join(chunks)
+        return Got(status=200, content=b"".join(chunks), **validators)
 
 
 def _wait_strategy(settings: Settings) -> Callable[[RetryCallState], float]:
@@ -144,13 +180,8 @@ def _log_retry(url: str) -> Callable[[RetryCallState], None]:
     return log
 
 
-def _download(
-    client: httpx.Client,
-    url: str,
-    settings: Settings,
-    sleep: Callable[[float], None] = time.sleep,
-) -> bytes:
-    retrying = Retrying(
+def _retrying(url: str, settings: Settings, sleep: Callable[[float], None]) -> Retrying:
+    return Retrying(
         stop=stop_after_attempt(settings.fetch_max_attempts),
         wait=_wait_strategy(settings),
         retry=retry_if_exception_type((_RetryableStatus, *RETRYABLE)),
@@ -158,18 +189,52 @@ def _download(
         sleep=sleep,
         reraise=False,
     )
+
+
+def _download(
+    client: httpx.Client,
+    url: str,
+    settings: Settings,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bytes:
+    """Unconditional GET with retries (the fetch command)."""
+    return conditional_get(client, url, settings, sleep=sleep).content
+
+
+def conditional_get(
+    client: httpx.Client,
+    url: str,
+    settings: Settings,
+    *,
+    etag: str | None = None,
+    last_modified: str | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Got:
+    """GET with If-None-Match / If-Modified-Since when validators are known; same retries,
+    backoff, Retry-After, size cap and RBI-host checks as a normal fetch."""
+    headers: dict[str, str] = {}
+    if etag and safe_header_value(etag):
+        headers["If-None-Match"] = etag
+    if last_modified and safe_header_value(last_modified):
+        headers["If-Modified-Since"] = last_modified
+    retrying = _retrying(url, settings, sleep)
+    deadline = time.monotonic() + settings.fetch_deadline_s  # whole check, retries included
     try:
         for attempt in retrying:
+            if time.monotonic() > deadline:
+                raise FetchError(f"deadline of {settings.fetch_deadline_s:g}s exceeded for {url}")
             with attempt:
-                return _download_once(client, url, settings.fetch_max_bytes)
+                got = _get_once(client, url, settings.fetch_max_bytes, headers, deadline)
+                return got.model_copy(update={"attempts": attempt.retry_state.attempt_number})
     except RetryError as exc:
         raise FetchError(f"gave up on {url}: {exc.last_attempt.exception()}") from exc
-    except httpx.HTTPError as exc:  # non-retryable httpx errors (e.g. too many redirects)
+    except httpx.HTTPError as exc:
         raise FetchError(f"HTTP error for {url}: {exc}") from exc
     raise FetchError(f"no attempt made for {url}")  # pragma: no cover
 
 
-def _validate(content: bytes, fmt: Format, url: str) -> None:
+def validate_content(content: bytes, fmt: Format, url: str) -> None:
+    """Reject a download that is not plausibly the document (wrong type or too small)."""
     if fmt == "pdf" and not content.startswith(b"%PDF"):
         raise FetchError(f"not a PDF: {url}")
     if fmt == "html" and (len(content) < MIN_HTML_BYTES or b"<html" not in content[:2000].lower()):
@@ -194,7 +259,7 @@ def fetch_document(
         for url, fmt in _candidates(doc):
             try:
                 content = _download(client, url, settings)
-                _validate(content, fmt, url)
+                validate_content(content, fmt, url)
             except FetchError as exc:
                 logger.warning("%s: %s failed: %s", doc.doc_id, fmt, exc)
                 errors.append(f"{fmt}: {exc}")

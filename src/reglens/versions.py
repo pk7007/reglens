@@ -65,6 +65,7 @@ def register_version(
         publication_date=version_date,
         effective_date=doc.effective_date,  # registry value only; NULL when not stated
         source_url=str(doc.url),
+        date_source="registry",  # version_date is sources.yaml last_amended
     )
     first: dict[str, Paragraph] = {}
     for p in paragraphs:

@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     fetch_max_wait_s: float = Field(default=60.0, ge=0, le=300)
     fetch_delay_s: float = Field(default=3.0, ge=0)
     fetch_max_bytes: int = Field(default=30_000_000, gt=0)
+    fetch_deadline_s: float = Field(default=300.0, ge=10, le=3600)  # one source, retries incl.
+    archive_warn_files: int = Field(default=200, ge=10)  # warn when one document has more
+    # monitoring: a RUNNING monitor run older than this is treated as interrupted (process died)
+    monitor_stale_after_s: float = Field(default=3600.0, ge=60, le=86_400)
 
     # SQLite audit store (ADR-002). Raw question text is stored only when explicitly enabled.
     db_file: str = Field(default="reglens.db", pattern=r"^[A-Za-z0-9_.-]+\.db$")

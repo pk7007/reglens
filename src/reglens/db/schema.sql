@@ -219,3 +219,51 @@ CREATE TABLE change_label_history (
     reviewer        TEXT NOT NULL CHECK (length(reviewer) BETWEEN 1 AND 80),
     note            TEXT
 );
+
+-- migration: 5 monitoring
+-- (migrate() refuses to apply this when two versions already share a (doc_id, version_date).)
+-- One version per (document, version date): different content under an existing date is refused
+-- (it needs a human to confirm the date), so a per-date snapshot can never be overwritten.
+CREATE UNIQUE INDEX document_versions_doc_date ON document_versions (doc_id, version_date);
+ALTER TABLE document_versions ADD COLUMN date_source TEXT
+    CHECK (date_source IS NULL OR date_source IN ('registry', 'rbi_text'));
+
+CREATE TABLE monitor_runs (
+    run_id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at      TEXT NOT NULL,
+    finished_at     TEXT,
+    status          TEXT NOT NULL CHECK (status IN
+                        ('PENDING', 'RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED', 'CANCELLED')),
+    trigger_kind    TEXT NOT NULL CHECK (trigger_kind IN ('manual', 'schedule')),
+    sources_total   INTEGER NOT NULL DEFAULT 0 CHECK (sources_total >= 0),
+    changed         INTEGER NOT NULL DEFAULT 0 CHECK (changed >= 0),
+    failed          INTEGER NOT NULL DEFAULT 0 CHECK (failed >= 0),
+    error           TEXT,
+    heartbeat_at    TEXT,  -- refreshed after each source check; a live slow run is not reaped
+    CHECK ((status IN ('PENDING', 'RUNNING')) = (finished_at IS NULL))
+);
+-- at most one RUNNING run: the insert itself is the lock
+CREATE UNIQUE INDEX monitor_runs_one_running ON monitor_runs (status) WHERE status = 'RUNNING';
+
+CREATE TABLE monitor_checks (
+    check_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id          INTEGER NOT NULL REFERENCES monitor_runs (run_id),
+    doc_id          TEXT NOT NULL,
+    url             TEXT NOT NULL,
+    checked_at      TEXT NOT NULL,
+    outcome         TEXT NOT NULL CHECK (outcome IN
+                        ('new', 'changed', 'unchanged', 'not_modified', 'failed')),
+    http_status     INTEGER,
+    etag            TEXT,
+    last_modified   TEXT,
+    sha256          TEXT CHECK (sha256 IS NULL OR length(sha256) = 64),
+    previous_sha256 TEXT CHECK (previous_sha256 IS NULL OR length(previous_sha256) = 64),
+    archive_path    TEXT,
+    attempts        INTEGER NOT NULL DEFAULT 1 CHECK (attempts >= 1),
+    error           TEXT,
+    CHECK ((outcome = 'failed') = (error IS NOT NULL)),
+    CHECK (outcome NOT IN ('new', 'changed') OR (sha256 IS NOT NULL AND archive_path IS NOT NULL)),
+    CHECK (outcome <> 'not_modified' OR sha256 IS NOT NULL),
+    UNIQUE (run_id, doc_id)
+);
+CREATE INDEX monitor_checks_doc ON monitor_checks (doc_id, check_id);

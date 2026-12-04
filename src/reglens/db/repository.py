@@ -16,7 +16,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from importlib import resources
 from pathlib import Path
 
@@ -25,16 +25,19 @@ from reglens.db.records import (
     ChangeRecordRow,
     ChangeType,
     CitationRow,
+    DateSource,
     DocumentRow,
     EvalRunRow,
     FetchLogRow,
     LabelHistoryRow,
+    MonitorCheckRow,
+    MonitorRunRow,
     ParagraphRow,
     ParseReportRow,
     QueryRow,
     VersionRow,
 )
-from reglens.errors import StorageError
+from reglens.errors import MonitorBusyError, StorageError, VersionConflictError
 from reglens.models import Paragraph
 
 logger = logging.getLogger(__name__)
@@ -178,6 +181,26 @@ def schema_version(conn: sqlite3.Connection) -> int:
         return int(conn.execute(_MAX_VERSION).fetchone()[0])
 
 
+_DUPLICATE_VERSION_DATES = """
+SELECT doc_id, version_date, COUNT(*) FROM document_versions
+GROUP BY doc_id, version_date HAVING COUNT(*) > 1
+"""
+
+
+def _no_duplicate_version_dates(conn: sqlite3.Connection) -> None:
+    """Migration 5 adds UNIQUE(doc_id, version_date): stop with a clear message (and change
+    nothing) if stored data violates it, instead of failing on the index."""
+    dupes = conn.execute(_DUPLICATE_VERSION_DATES).fetchall()
+    if dupes:
+        listed = ", ".join(f"{d[0]} {d[1]} ({d[2]} versions)" for d in dupes)
+        raise StorageError(
+            f"migration 5 needs one version per document date; resolve first: {listed}"
+        )
+
+
+_PRECHECKS = {5: _no_duplicate_version_dates}
+
+
 def migrate(conn: sqlite3.Connection, target: int | None = None) -> int:
     """Apply pending migrations (up to ``target`` if given); returns how many were applied.
 
@@ -193,6 +216,9 @@ def migrate(conn: sqlite3.Connection, target: int | None = None) -> int:
         with transaction(conn):
             if int(conn.execute(_MAX_VERSION).fetchone()[0]) >= number:
                 continue
+            precheck = _PRECHECKS.get(number)
+            if precheck is not None:
+                precheck(conn)
             for statement in statements:
                 conn.execute(statement)
             conn.execute(_RECORD_VERSION, (number, name, _utc_now()))
@@ -237,6 +263,8 @@ _COUNT_SQL = {
     "fetch_log": "SELECT COUNT(*) FROM fetch_log",
     "parse_reports": "SELECT COUNT(*) FROM parse_reports",
     "change_label_history": "SELECT COUNT(*) FROM change_label_history",
+    "monitor_runs": "SELECT COUNT(*) FROM monitor_runs",
+    "monitor_checks": "SELECT COUNT(*) FROM monitor_checks",
 }
 
 
@@ -313,6 +341,13 @@ INSERT INTO document_versions (doc_id, version_date, content_sha256, is_current,
     publication_date, effective_date, source_url, loaded_at)
 VALUES (?, ?, ?, 1, ?, ?, ?, ?)
 """
+_SET_DATE_SOURCE = (
+    "UPDATE document_versions SET date_source = ? WHERE version_id = ? AND date_source IS NULL"
+)
+_SAME_DATE_OTHER_HASH = """
+SELECT content_sha256 FROM document_versions
+WHERE doc_id = ? AND version_date = ? AND content_sha256 <> ? LIMIT 1
+"""
 # Fill provenance on versions loaded before migration 3; never overwrite a stored value.
 _FILL_VERSION = """
 UPDATE document_versions SET
@@ -346,12 +381,24 @@ def add_document_version(
     publication_date: date | None = None,
     effective_date: date | None = None,
     source_url: str | None = None,
+    date_source: DateSource | None = None,
 ) -> int:
     """Record a version and make it current. Re-adding a known hash returns its existing id
-    (and fills provenance fields that are still NULL)."""
+    (and fills provenance fields that are still NULL). Different content under a version date
+    that is already stored raises VersionConflictError and changes nothing."""
     provenance = (_iso(publication_date), _iso(effective_date), source_url)
     with transaction(conn):
         existing = _one(conn, _FIND_VERSION, (doc_id, content_sha256))
+        if existing is None:
+            clash = conn.execute(
+                _SAME_DATE_OTHER_HASH, (doc_id, version_date.isoformat(), content_sha256)
+            ).fetchone()
+            if clash is not None:
+                raise VersionConflictError(
+                    f"{doc_id}: content {content_sha256[:12]} differs from the version already "
+                    f"stored for {version_date} ({str(clash[0])[:12]}); confirm last_amended in "
+                    "sources.yaml"
+                )
         conn.execute(_CLEAR_CURRENT, (doc_id,))
         if existing is not None:
             version_id = int(existing[0])
@@ -363,6 +410,8 @@ def add_document_version(
                 (doc_id, version_date.isoformat(), content_sha256, *provenance, _utc_now()),
             )
             version_id = _rowid(cur)
+        if date_source is not None:
+            conn.execute(_SET_DATE_SOURCE, (date_source, version_id))
     return version_id
 
 
@@ -381,6 +430,7 @@ def _version(row: sqlite3.Row) -> VersionRow:
         effective_date=_date_or_none(row["effective_date"]),
         source_url=row["source_url"],
         loaded_at=datetime.fromisoformat(row["loaded_at"]) if row["loaded_at"] else None,
+        date_source=row["date_source"] if "date_source" in row.keys() else None,  # noqa: SIM118
     )
 
 
@@ -977,6 +1027,166 @@ def list_label_history(conn: sqlite3.Connection, change_id: int) -> list[LabelHi
 
 def list_change_records(conn: sqlite3.Connection, doc_id: str) -> list[ChangeRecordRow]:
     return [_change(r) for r in _all(conn, _LIST_CHANGES, (doc_id,))]
+
+
+# ------------------------------------------------------------------ monitoring
+
+_RUNNING = (
+    "SELECT run_id, COALESCE(heartbeat_at, started_at) AS seen FROM monitor_runs"
+    " WHERE status = 'RUNNING'"
+)
+_HEARTBEAT = "UPDATE monitor_runs SET heartbeat_at = ? WHERE run_id = ? AND status = 'RUNNING'"
+_START_RUN = """
+INSERT INTO monitor_runs (started_at, status, trigger_kind) VALUES (?, 'RUNNING', ?)
+"""
+_INTERRUPT_RUN = """
+UPDATE monitor_runs SET status = 'FAILED', finished_at = ?, error = ?
+WHERE run_id = ? AND status = 'RUNNING'
+"""
+_FINISH_RUN = """
+UPDATE monitor_runs SET status = ?, finished_at = ?, sources_total = ?, changed = ?, failed = ?,
+    error = ?
+WHERE run_id = ? AND status = 'RUNNING'
+"""
+_INSERT_CHECK = """
+INSERT INTO monitor_checks (run_id, doc_id, url, checked_at, outcome, http_status, etag,
+    last_modified, sha256, previous_sha256, archive_path, attempts, error)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+_LAST_GOOD_CHECK = """
+SELECT * FROM monitor_checks WHERE doc_id = ? AND outcome <> 'failed'
+ORDER BY check_id DESC LIMIT 1
+"""
+_GET_RUN = "SELECT * FROM monitor_runs WHERE run_id = ?"
+_RECENT_RUNS = "SELECT * FROM monitor_runs ORDER BY run_id DESC LIMIT ?"
+_RUN_CHECKS = "SELECT * FROM monitor_checks WHERE run_id = ? ORDER BY check_id"
+INTERRUPTED = "interrupted: the process stopped before the run finished"
+
+
+def _dt(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
+
+
+def _run(r: sqlite3.Row) -> MonitorRunRow:
+    return MonitorRunRow(
+        run_id=r["run_id"],
+        started_at=datetime.fromisoformat(r["started_at"]),
+        finished_at=_dt(r["finished_at"]),
+        status=r["status"],
+        trigger_kind=r["trigger_kind"],
+        sources_total=r["sources_total"],
+        changed=r["changed"],
+        failed=r["failed"],
+        error=r["error"],
+    )
+
+
+def _check(r: sqlite3.Row) -> MonitorCheckRow:
+    return MonitorCheckRow(
+        check_id=r["check_id"],
+        run_id=r["run_id"],
+        doc_id=r["doc_id"],
+        url=r["url"],
+        checked_at=datetime.fromisoformat(r["checked_at"]),
+        outcome=r["outcome"],
+        http_status=r["http_status"],
+        etag=r["etag"],
+        last_modified=r["last_modified"],
+        sha256=r["sha256"],
+        previous_sha256=r["previous_sha256"],
+        archive_path=r["archive_path"],
+        attempts=r["attempts"],
+        error=r["error"],
+    )
+
+
+def start_monitor_run(
+    conn: sqlite3.Connection, trigger: str, *, stale_after: timedelta, now: datetime
+) -> int:
+    """Open a RUNNING run. A RUNNING run with no sign of life (heartbeat, else start) for
+    ``stale_after`` is closed as FAILED (interrupted) first; a live one means another run is
+    active: MonitorBusyError."""
+    if now.tzinfo is None:
+        raise StorageError("datetimes must be timezone-aware")
+    with transaction(conn):  # BEGIN IMMEDIATE: check and insert cannot interleave
+        for row in conn.execute(_RUNNING).fetchall():
+            age = now - datetime.fromisoformat(row["seen"])
+            if age < timedelta(0):  # clock moved back: never reap what may be alive
+                logger.warning("monitor run %d was seen in the future (clock skew)", row["run_id"])
+            if age < stale_after:
+                raise MonitorBusyError(f"monitor run {row['run_id']} is still running")
+            conn.execute(_INTERRUPT_RUN, (_iso_utc(now), INTERRUPTED, row["run_id"]))
+            logger.warning("monitor run %d was interrupted; marked FAILED", row["run_id"])
+        cur = conn.execute(_START_RUN, (_iso_utc(now), trigger))
+    return _rowid(cur)
+
+
+def touch_monitor_run(conn: sqlite3.Connection, run_id: int, now: datetime) -> None:
+    """Heartbeat: the run is alive (called after each source check)."""
+    with transaction(conn):
+        conn.execute(_HEARTBEAT, (_iso_utc(now), run_id))
+
+
+def finish_monitor_run(conn: sqlite3.Connection, run: MonitorRunRow) -> None:
+    if run.run_id is None or run.finished_at is None:
+        raise StorageError("finish_monitor_run needs run_id and finished_at")
+    with transaction(conn):
+        cur = conn.execute(
+            _FINISH_RUN,
+            (
+                run.status,
+                _iso_utc(run.finished_at),
+                run.sources_total,
+                run.changed,
+                run.failed,
+                run.error,
+                run.run_id,
+            ),
+        )
+        if cur.rowcount != 1:
+            raise StorageError(f"monitor run {run.run_id} is not RUNNING")
+
+
+def insert_monitor_check(conn: sqlite3.Connection, row: MonitorCheckRow) -> int:
+    with transaction(conn):
+        cur = conn.execute(
+            _INSERT_CHECK,
+            (
+                row.run_id,
+                row.doc_id,
+                row.url,
+                _iso_utc(row.checked_at),
+                row.outcome,
+                row.http_status,
+                row.etag,
+                row.last_modified,
+                row.sha256,
+                row.previous_sha256,
+                row.archive_path,
+                row.attempts,
+                row.error,
+            ),
+        )
+    return _rowid(cur)
+
+
+def last_good_check(conn: sqlite3.Connection, doc_id: str) -> MonitorCheckRow | None:
+    """The latest successful check of a document (its validators and content hash)."""
+    row = _one(conn, _LAST_GOOD_CHECK, (doc_id,))
+    return _check(row) if row else None
+
+
+def get_monitor_run(conn: sqlite3.Connection, run_id: int) -> MonitorRunRow | None:
+    row = _one(conn, _GET_RUN, (run_id,))
+    return _run(row) if row else None
+
+
+def list_monitor_runs(conn: sqlite3.Connection, limit: int = 10) -> list[MonitorRunRow]:
+    return [_run(r) for r in _all(conn, _RECENT_RUNS, (limit,))]
+
+
+def list_monitor_checks(conn: sqlite3.Connection, run_id: int) -> list[MonitorCheckRow]:
+    return [_check(r) for r in _all(conn, _RUN_CHECKS, (run_id,))]
 
 
 def backup(conn: sqlite3.Connection, dest: Path) -> None:

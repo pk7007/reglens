@@ -39,6 +39,9 @@ class DocumentRow(_Row):
     ref: str | None = None
 
 
+DateSource = Literal["registry", "rbi_text"]
+
+
 class VersionRow(_Row):
     version_id: int
     doc_id: str
@@ -49,6 +52,7 @@ class VersionRow(_Row):
     effective_date: date | None = None  # only from source text or the user-confirmed registry
     source_url: str | None = None
     loaded_at: datetime | None = None
+    date_source: DateSource | None = None  # where version_date came from; None = unknown
 
 
 class ParagraphRow(_Row):
@@ -185,3 +189,38 @@ class LabelHistoryRow(_Row):
     new_label: ChangeType
     reviewer: str = Field(min_length=1, max_length=80)
     note: str | None = Field(default=None, max_length=1000)
+
+
+MonitorStatus = Literal["PENDING", "RUNNING", "SUCCEEDED", "PARTIAL", "FAILED", "CANCELLED"]
+CheckOutcome = Literal["new", "changed", "unchanged", "not_modified", "failed"]
+
+
+class MonitorRunRow(_Row):
+    run_id: int | None = None
+    started_at: datetime
+    finished_at: datetime | None = None
+    status: MonitorStatus
+    trigger_kind: Literal["manual", "schedule"]
+    sources_total: int = Field(default=0, ge=0)
+    changed: int = Field(default=0, ge=0)
+    failed: int = Field(default=0, ge=0)
+    error: str | None = Field(default=None, max_length=500)
+
+
+class MonitorCheckRow(_Row):
+    """One source check in a monitor run (an official RBI URL and what was found there)."""
+
+    check_id: int | None = None
+    run_id: int
+    doc_id: str = Field(pattern=DOC_ID_PATTERN)
+    url: str
+    checked_at: datetime
+    outcome: CheckOutcome
+    http_status: int | None = None
+    etag: str | None = Field(default=None, max_length=500)
+    last_modified: str | None = Field(default=None, max_length=100)
+    sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
+    previous_sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
+    archive_path: str | None = None
+    attempts: int = Field(default=1, ge=1)
+    error: str | None = Field(default=None, max_length=500)

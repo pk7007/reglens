@@ -42,6 +42,9 @@ variables, then `.env`. Every key is listed in `.env.example`:
 | `FETCH_MAX_WAIT_S` | `60` | Cap on any single wait, including server `Retry-After` |
 | `FETCH_DELAY_S` | `3` | Pause between documents |
 | `FETCH_MAX_BYTES` | `30000000` | Download size cap |
+| `FETCH_DEADLINE_S` | `300` | Total time allowed for one source (all retries, slow bodies included) |
+| `ARCHIVE_WARN_FILES` | `200` | Warn when one document has more archived copies (a page with volatile content) |
+| `MONITOR_STALE_AFTER_S` | `3600` | A RUNNING monitor run older than this is treated as interrupted and closed as FAILED by the next run |
 | `DB_FILE` | `reglens.db` | SQLite audit store under `DATA_DIR` (ADR-002) |
 | `STORE_QUESTION_TEXT` | `false` | Store raw question text; otherwise only the keyed hash |
 | `QUESTION_HASH_KEY` | unset | Secret (>= 32 chars) for the HMAC-SHA256 question hash; required to log queries |
@@ -66,6 +69,26 @@ Invalid values fail at startup with a validation error. Never read `os.environ` 
 `https` URLs on `rbi.org.in`, `www.rbi.org.in` and `rbidocs.rbi.org.in` are allowed, checked on
 every redirect hop. Every attempt is recorded in the `fetch_log` table as `new`, `changed`,
 `unchanged` or `failed` (with the error). Exit codes: 0 all fetched, 1 some failed, 2 configuration error.
+
+## Monitoring sources
+
+```powershell
+python -m reglens.cli monitor run [--only KYC]   # one pass over the registry
+python -m reglens.cli monitor status             # recent runs and each source check
+```
+
+A monitor run checks each registry URL:
+- **Conditional request:** it sends `If-None-Match` / `If-Modified-Since` from the last successful check, so an unchanged page can answer 304.
+- **Comparison:** the content hash is compared with the processed hash (`sha256` in `sources.yaml`, set when the document is fetched for processing). A `new` or `changed` source stays flagged, and is notified on every run, until someone processes it, so a missed notice is not lost.
+- **Archive:** every downloaded page is kept write-once in `data/raw/archive/<doc_id>/<sha256>.<ext>`.
+- **Record:** each check is stored in `monitor_checks` as `new` (never processed), `changed`, `unchanged`, `not_modified` or `failed`, with the URL, HTTP status, old and new hashes and the error.
+- **Run state:** the run is stored in `monitor_runs` as RUNNING, then SUCCEEDED, PARTIAL, FAILED or CANCELLED. It records a heartbeat after each source.
+- **One run at a time:** a second concurrent run is refused. A RUNNING run with no heartbeat for `MONITOR_STALE_AFTER_S` is closed as FAILED ("interrupted") by the next run.
+- **Notices:** new, changed and failed sources are logged as warnings.
+
+Monitoring only detects and records. It never overwrites `data/raw/<doc_id>.*`, the registry or stored versions, so repeated polling cannot create duplicate versions. To process a detected change, update `last_amended` in `sources.yaml` (from the RBI text), then run `fetch`, `parse`, `db load` and `index`.
+
+A version date can hold only one content. If different content arrives under a date that is already stored, `db load` reports `NEEDS REVIEW` and changes nothing: confirm the date first. Scheduling and a worker process are the next checkpoint (P2). Until then, run `monitor run` from Task Scheduler or cron.
 
 ## Parsing
 
